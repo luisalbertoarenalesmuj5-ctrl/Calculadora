@@ -51,6 +51,8 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,8 +73,12 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -89,6 +95,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -98,6 +105,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.device.DeviceCompatibilityStatus
 import com.example.data.device.InstalledAppInfo
+import com.example.data.device.InstalledAppsRepository.AppVisibilityStatus
+import com.example.data.device.OemCompatibilityAnalyzer
 import com.example.data.local.VaultAppEntity
 import com.example.data.local.VaultSecurityState
 import com.example.ui.VaultUiState
@@ -121,6 +130,7 @@ import com.example.ui.theme.TextSecondary
 fun VaultScreen(
     uiState: VaultUiState,
     securityState: VaultSecurityState,
+    snackbarHostState: SnackbarHostState,
     onLockClick: () -> Unit,
     onVaultSearchChange: (String) -> Unit,
     onPickerSearchChange: (String) -> Unit,
@@ -134,10 +144,15 @@ fun VaultScreen(
     onEnsureIconLoaded: (String) -> Unit,
     onChangePin: (String, String, String, (Boolean, String) -> Unit) -> Unit,
     onUpdateBackupPassword: (String, String, (Boolean, String) -> Unit) -> Unit,
-    onSetAutoLockOnBackground: (Boolean) -> Unit
+    onSetAutoLockOnBackground: (Boolean) -> Unit,
+    onSetHideFromRecents: (Boolean) -> Unit,
+    onSetBlockScreenshotsInVault: (Boolean) -> Unit,
+    onRefreshVisibility: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showAppPicker by rememberSaveable { mutableStateOf(false) }
+    var hideAssistantApp by remember { mutableStateOf<VaultAppEntity?>(null) }
+    val context = LocalContext.current
 
     BoxWithConstraints(
         modifier = Modifier
@@ -166,6 +181,16 @@ fun VaultScreen(
             Scaffold(
                 containerColor = ObsidianBlack,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                snackbarHost = {
+                    SnackbarHost(hostState = snackbarHostState) { data ->
+                        Snackbar(
+                            snackbarData = data,
+                            containerColor = ObsidianElevated,
+                            contentColor = TextPrimary,
+                            actionColor = CyberCyan
+                        )
+                    }
+                },
                 topBar = {
                     VaultTopBar(
                         onLockClick = onLockClick
@@ -235,6 +260,8 @@ fun VaultScreen(
                                 onTogglePinApp = onTogglePinApp,
                                 onRemoveApp = onRemoveApp,
                                 onOpenAppSystemDetails = onOpenAppSystemDetails,
+                                onOpenHideAssistant = { hideAssistantApp = it },
+                                onRefreshVisibility = onRefreshVisibility,
                                 onEnsureIconLoaded = onEnsureIconLoaded
                             )
                             1 -> CompatibilityTab(
@@ -246,6 +273,8 @@ fun VaultScreen(
                                 onChangePin = onChangePin,
                                 onUpdateBackupPassword = onUpdateBackupPassword,
                                 onSetAutoLockOnBackground = onSetAutoLockOnBackground,
+                                onSetHideFromRecents = onSetHideFromRecents,
+                                onSetBlockScreenshotsInVault = onSetBlockScreenshotsInVault,
                                 onLockNow = onLockClick
                             )
                         }
@@ -279,6 +308,20 @@ fun VaultScreen(
                 onClose = { showAppPicker = false }
             )
         }
+    }
+
+    hideAssistantApp?.let { targetApp ->
+        OemHideAssistantDialog(
+            app = targetApp,
+            visibilityStatus = uiState.appVisibilityMap[targetApp.packageName],
+            deviceProfile = uiState.deviceProfile,
+            onOpenOemHide = {
+                OemCompatibilityAnalyzer.openOemNativeHideOrSecurity(context)
+            },
+            onOpenAppSystemDetails = { onOpenAppSystemDetails(targetApp.packageName) },
+            onRefreshStatus = onRefreshVisibility,
+            onDismiss = { hideAssistantApp = null }
+        )
     }
 }
 
@@ -450,6 +493,8 @@ private fun PrivateSpaceAppsTab(
     onTogglePinApp: (VaultAppEntity) -> Unit,
     onRemoveApp: (String, String) -> Unit,
     onOpenAppSystemDetails: (String) -> Unit,
+    onOpenHideAssistant: (VaultAppEntity) -> Unit,
+    onRefreshVisibility: () -> Unit,
     onEnsureIconLoaded: (String) -> Unit
 ) {
     val filteredApps = remember(uiState.vaultedApps, uiState.vaultSearchQuery) {
@@ -478,25 +523,46 @@ private fun PrivateSpaceAppsTab(
         // Search Bar
         if (uiState.vaultedApps.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                OutlinedTextField(
-                    value = uiState.vaultSearchQuery,
-                    onValueChange = onSearchChange,
-                    placeholder = { Text("Buscar en tu espacio privado...", color = TextMuted) },
-                    leadingIcon = {
-                        Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.cd_search_apps), tint = CyberCyan)
-                    },
-                    trailingIcon = {
-                        if (uiState.vaultSearchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchChange("") }) {
-                                Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.cd_clear_search))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = uiState.vaultSearchQuery,
+                        onValueChange = onSearchChange,
+                        placeholder = { Text("Buscar en tu espacio privado...", color = TextMuted) },
+                        leadingIcon = {
+                            Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.cd_search_apps), tint = CyberCyan)
+                        },
+                        trailingIcon = {
+                            if (uiState.vaultSearchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onSearchChange("") }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.cd_clear_search))
+                                }
                             }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = vaultTextFieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Surface(
+                        onClick = onRefreshVisibility,
+                        shape = RoundedCornerShape(16.dp),
+                        color = ObsidianSurface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, ObsidianBorder),
+                        modifier = Modifier.size(54.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "Verificar estado de visibilidad",
+                                tint = CyberCyan
+                            )
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = vaultTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    }
+                }
             }
         }
 
@@ -515,7 +581,9 @@ private fun PrivateSpaceAppsTab(
                 VaultAppCard(
                     app = app,
                     icon = uiState.appIcons[app.packageName],
+                    visibilityStatus = uiState.appVisibilityMap[app.packageName],
                     onLaunch = { onLaunchApp(app) },
+                    onHideAssistant = { onOpenHideAssistant(app) },
                     onTogglePin = { onTogglePinApp(app) },
                     onSystemDetails = { onOpenAppSystemDetails(app.packageName) },
                     onRemove = { onRemoveApp(app.packageName, app.appName) }
@@ -671,11 +739,19 @@ private fun EmptyVaultStateCard(
 private fun VaultAppCard(
     app: VaultAppEntity,
     icon: ImageBitmap?,
+    visibilityStatus: AppVisibilityStatus?,
     onLaunch: () -> Unit,
+    onHideAssistant: () -> Unit,
     onTogglePin: () -> Unit,
     onSystemDetails: () -> Unit,
     onRemove: () -> Unit
 ) {
+    val (statusLabel, statusColor) = when (visibilityStatus) {
+        AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM -> "Oculta en lanzador" to EmeraldSafe
+        AppVisibilityStatus.NOT_INSTALLED -> "No instalada" to RoseAlert
+        else -> "Icono visible en inicio" to AmberNotice
+    }
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = ObsidianSurface,
@@ -689,7 +765,7 @@ private fun VaultAppCard(
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -726,7 +802,7 @@ private fun VaultAppCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -739,21 +815,53 @@ private fun VaultAppCard(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
-                        if (app.launchCount > 0) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = ObsidianElevated
-                            ) {
-                                Text(
-                                    text = "${app.launchCount} aperturas",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = TextSecondary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = statusColor.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = statusColor,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
                         }
                     }
                 }
+            }
+
+            OutlinedButton(
+                onClick = onHideAssistant,
+                shape = RoundedCornerShape(12.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (visibilityStatus == AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM) {
+                        EmeraldSafe.copy(alpha = 0.45f)
+                    } else {
+                        RoyalPurple.copy(alpha = 0.55f)
+                    }
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("hide_icon_assistant_${app.packageName}")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.VisibilityOff,
+                    contentDescription = null,
+                    tint = if (visibilityStatus == AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM) EmeraldSafe else RoyalPurple,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (visibilityStatus == AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM) {
+                        "Oculta en lanzador · Gestionar"
+                    } else {
+                        "Ocultar icono del escritorio"
+                    },
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.labelLarge
+                )
             }
 
             Row(
@@ -805,6 +913,140 @@ private fun VaultAppCard(
             }
         }
     }
+}
+
+@Composable
+private fun OemHideAssistantDialog(
+    app: VaultAppEntity,
+    visibilityStatus: AppVisibilityStatus?,
+    deviceProfile: com.example.data.device.DeviceRuntimeProfile,
+    onOpenOemHide: () -> Unit,
+    onOpenAppSystemDetails: () -> Unit,
+    onRefreshStatus: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val oemGuide = remember(deviceProfile) {
+        OemCompatibilityAnalyzer.getCurrentOemGuide(deviceProfile)
+    }
+    val (statusText, statusColor) = when (visibilityStatus) {
+        AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM -> "Oculta o deshabilitada en el sistema" to EmeraldSafe
+        AppVisibilityStatus.NOT_INSTALLED -> "No encontrada en el dispositivo" to RoseAlert
+        else -> "Visible actualmente en el lanzador del teléfono" to AmberNotice
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ObsidianSurface,
+        titleContentColor = TextPrimary,
+        textContentColor = TextSecondary,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.VisibilityOff,
+                    contentDescription = null,
+                    tint = RoyalPurple
+                )
+                Text(
+                    text = "Ocultar ${app.appName}",
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = statusColor.copy(alpha = 0.14f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Estado real: $statusText",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = statusColor,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                    )
+                }
+
+                Text(
+                    text = "Android (8–15+) impide por seguridad que apps externas borren iconos del escritorio de otras apps sin permisos del sistema. Usa el ajuste nativo de tu dispositivo para ocultarla del lanzador sin eliminarla:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = ObsidianSurfaceVariant,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ObsidianBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val headerTitle = if (deviceProfile.status == DeviceCompatibilityStatus.EXCLUDED_SAMSUNG) {
+                            "Ajustes del sistema (Samsung excluido)"
+                        } else {
+                            "${oemGuide.manufacturerName} · ${oemGuide.nativeHideFeatureName}"
+                        }
+                        Text(
+                            text = headerTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = CyberCyan
+                        )
+                        oemGuide.integrationSteps.forEachIndexed { index, step ->
+                            Text(
+                                text = "${index + 1}. $step",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onOpenOemHide,
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_oem_hide_settings_button")
+                ) {
+                    Text("Abrir ocultación / seguridad del sistema")
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenAppSystemDetails,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Info de app", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onRefreshStatus,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Verificar", maxLines = 1)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar", color = CyberCyan)
+            }
+        }
+    )
 }
 
 @Composable

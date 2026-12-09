@@ -1,6 +1,11 @@
 package com.example
 
+import android.app.Activity
+import android.app.ActivityManager
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -8,23 +13,26 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -42,6 +50,8 @@ import com.example.ui.theme.CalculatorVaultTheme
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.ObsidianElevated
 import com.example.ui.theme.TextPrimary
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 const val ROUTE_CALCULATOR = "calculator"
 const val ROUTE_VAULT = "vault"
@@ -64,17 +74,62 @@ fun CalculatorVaultApp(
 ) {
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val calcState by viewModel.calculatorState.collectAsStateWithLifecycle()
     val securityState by viewModel.securityState.collectAsStateWithLifecycle()
     val vaultUiState by viewModel.vaultUiState.collectAsStateWithLifecycle()
+    val isUnlocked by viewModel.isVaultUnlocked.collectAsStateWithLifecycle()
+    val view = LocalView.current
+    val context = LocalContext.current
+    var lastExcludeFromRecents by remember { mutableStateOf<Boolean?>(null) }
 
-    // Auto-lock back to normal calculator when app moves to background
+    // Block screenshots & task preview when inside Private Space without recreating surface mid-transition
+    LaunchedEffect(isUnlocked, securityState.blockScreenshotsInVault) {
+        val window = view.context.findActivity()?.window ?: return@LaunchedEffect
+        val shouldBeSecure = isUnlocked && securityState.blockScreenshotsInVault
+        val currentlySecure = (window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+        if (currentlySecure == shouldBeSecure) return@LaunchedEffect
+
+        delay(220)
+        if (shouldBeSecure) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    // Apply or clear exclude-from-recents multitasking flag only when changed or enabled
+    LaunchedEffect(securityState.hideFromRecents) {
+        if (lastExcludeFromRecents == null && !securityState.hideFromRecents) {
+            lastExcludeFromRecents = false
+            return@LaunchedEffect
+        }
+        if (lastExcludeFromRecents == securityState.hideFromRecents) return@LaunchedEffect
+        lastExcludeFromRecents = securityState.hideFromRecents
+
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        activityManager?.appTasks?.forEach { task ->
+            try {
+                task.setExcludeFromRecents(securityState.hideFromRecents)
+            } catch (_: Exception) {
+                // Ignore if task state cannot be updated
+            }
+        }
+    }
+
+    // Auto-lock back to normal calculator on background & refresh launcher visibility on resume
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                viewModel.onAppWentToBackground()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> viewModel.onAppWentToBackground()
+                Lifecycle.Event.ON_RESUME -> {
+                    if (viewModel.isVaultUnlocked.value) {
+                        viewModel.refreshVaultAppsVisibility()
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -95,7 +150,13 @@ fun CalculatorVaultApp(
                     navController.popBackStack(ROUTE_CALCULATOR, inclusive = false)
                 }
                 is UiEvent.ShowMessage -> {
-                    snackbarHostState.showSnackbar(event.message)
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(
+                            message = event.message,
+                            duration = SnackbarDuration.Short
+                        )
+                    }
                 }
             }
         }
@@ -105,10 +166,10 @@ fun CalculatorVaultApp(
         NavHost(
             navController = navController,
             startDestination = ROUTE_CALCULATOR,
-            enterTransition = { fadeIn(tween(240)) + scaleIn(initialScale = 0.96f, animationSpec = tween(260)) },
-            exitTransition = { fadeOut(tween(200)) },
-            popEnterTransition = { fadeIn(tween(220)) },
-            popExitTransition = { fadeOut(tween(200)) }
+            enterTransition = { fadeIn(tween(180)) },
+            exitTransition = { fadeOut(tween(150)) },
+            popEnterTransition = { fadeIn(tween(180)) },
+            popExitTransition = { fadeOut(tween(150)) }
         ) {
             composable(ROUTE_CALCULATOR) {
                 CalculatorScreen(
@@ -126,18 +187,15 @@ fun CalculatorVaultApp(
                     onEqualsLongClick = viewModel::onEqualsLongClick,
                     onHistoryItemSelected = viewModel::onHistoryItemSelected,
                     onClearHistory = viewModel::clearHistory,
-                    onRecoverPinWithPassword = viewModel::recoverPinWithBackupPassword
+                    onRecoverPinWithPassword = viewModel::recoverPinWithBackupPassword,
+                    onResetPinWithoutBackup = viewModel::resetPinByClearingVault
                 )
             }
 
             composable(
                 route = ROUTE_VAULT,
-                enterTransition = {
-                    fadeIn(tween(260)) + slideInVertically(initialOffsetY = { it / 12 }, animationSpec = tween(280))
-                },
-                exitTransition = {
-                    fadeOut(tween(200)) + slideOutVertically(targetOffsetY = { it / 12 }, animationSpec = tween(220))
-                }
+                enterTransition = { fadeIn(tween(180)) },
+                exitTransition = { fadeOut(tween(150)) }
             ) {
                 BackHandler {
                     viewModel.lockVault(emitNavigation = true)
@@ -146,6 +204,7 @@ fun CalculatorVaultApp(
                 VaultScreen(
                     uiState = vaultUiState,
                     securityState = securityState,
+                    snackbarHostState = snackbarHostState,
                     onLockClick = { viewModel.lockVault(emitNavigation = true) },
                     onVaultSearchChange = viewModel::updateVaultSearchQuery,
                     onPickerSearchChange = viewModel::updatePickerSearchQuery,
@@ -159,24 +218,35 @@ fun CalculatorVaultApp(
                     onEnsureIconLoaded = viewModel::ensureAppIconLoaded,
                     onChangePin = viewModel::changePin,
                     onUpdateBackupPassword = viewModel::updateBackupPassword,
-                    onSetAutoLockOnBackground = viewModel::setAutoLockOnBackground
+                    onSetAutoLockOnBackground = viewModel::setAutoLockOnBackground,
+                    onSetHideFromRecents = viewModel::setHideFromRecents,
+                    onSetBlockScreenshotsInVault = viewModel::setBlockScreenshotsInVault,
+                    onRefreshVisibility = viewModel::refreshVaultAppsVisibility
                 )
             }
         }
 
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-        ) { data ->
-            Snackbar(
-                snackbarData = data,
-                containerColor = ObsidianElevated,
-                contentColor = TextPrimary,
-                actionColor = CyberCyan
-            )
+        if (!isUnlocked) {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 48.dp)
+            ) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = ObsidianElevated,
+                    contentColor = TextPrimary,
+                    actionColor = CyberCyan
+                )
+            }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

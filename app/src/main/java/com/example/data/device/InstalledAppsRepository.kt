@@ -55,7 +55,7 @@ class InstalledAppsRepository(private val context: Context) {
             if (pkgName == context.packageName || !seenPackages.add(pkgName)) continue
 
             val appInfo = activityInfo.applicationInfo
-            val label = resolveInfo.loadLabel(pm)?.toString()?.trim().takeUnless { it.isNullOrBlank() }
+            val label = resolveInfo.loadLabel(pm).toString().trim().takeUnless { it.isBlank() }
                 ?: pkgName
 
             val pkgInfo = try {
@@ -110,6 +110,44 @@ class InstalledAppsRepository(private val context: Context) {
             context.packageManager.getLaunchIntentForPackage(packageName) != null
         } catch (_: Exception) {
             false
+        }
+    }
+
+    enum class AppVisibilityStatus {
+        VISIBLE_IN_SYSTEM_LAUNCHER,
+        HIDDEN_OR_DISABLED_IN_SYSTEM,
+        NOT_INSTALLED
+    }
+
+    fun checkLauncherVisibility(packageName: String): AppVisibilityStatus {
+        return try {
+            val pm = context.packageManager
+            val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(packageName, 0)
+            }
+            if (!appInfo.enabled) {
+                return AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM
+            }
+            val launcherIntent = Intent(Intent.ACTION_MAIN, null).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                setPackage(packageName)
+            }
+            val matches = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(launcherIntent, 0)
+            }
+            if (matches.isNotEmpty()) {
+                AppVisibilityStatus.VISIBLE_IN_SYSTEM_LAUNCHER
+            } else {
+                AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM
+            }
+        } catch (_: Exception) {
+            AppVisibilityStatus.NOT_INSTALLED
         }
     }
 

@@ -20,7 +20,9 @@ data class VaultSecurityState(
     val hasBackupPassword: Boolean = false,
     val pinLength: Int = 4,
     val autoLockOnBackground: Boolean = true,
-    val hasSeenPrivacyIntro: Boolean = false
+    val hasSeenPrivacyIntro: Boolean = false,
+    val hideFromRecents: Boolean = false,
+    val blockScreenshotsInVault: Boolean = true
 )
 
 class VaultPreferencesRepository(private val context: Context) {
@@ -33,6 +35,8 @@ class VaultPreferencesRepository(private val context: Context) {
         val BACKUP_SALT = stringPreferencesKey("backup_salt")
         val AUTO_LOCK_BG = booleanPreferencesKey("auto_lock_bg")
         val HAS_SEEN_INTRO = booleanPreferencesKey("has_seen_intro")
+        val HIDE_FROM_RECENTS = booleanPreferencesKey("hide_from_recents")
+        val BLOCK_SCREENSHOTS = booleanPreferencesKey("block_screenshots_vault")
     }
 
     val securityState: Flow<VaultSecurityState> = context.vaultDataStore.data.map { prefs ->
@@ -43,12 +47,16 @@ class VaultPreferencesRepository(private val context: Context) {
             hasBackupPassword = backupHash.isNotBlank(),
             pinLength = prefs[Keys.PIN_LENGTH] ?: 4,
             autoLockOnBackground = prefs[Keys.AUTO_LOCK_BG] ?: true,
-            hasSeenPrivacyIntro = prefs[Keys.HAS_SEEN_INTRO] ?: false
+            hasSeenPrivacyIntro = prefs[Keys.HAS_SEEN_INTRO] ?: false,
+            hideFromRecents = prefs[Keys.HIDE_FROM_RECENTS] ?: false,
+            blockScreenshotsInVault = prefs[Keys.BLOCK_SCREENSHOTS] ?: true
         )
     }
 
     suspend fun saveNewPin(pin: String) {
-        val hashed = PinSecurityHelper.hashSecret(pin)
+        val hashed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            PinSecurityHelper.hashSecret(pin)
+        }
         context.vaultDataStore.edit { prefs ->
             prefs[Keys.PIN_HASH] = hashed.hashBase64
             prefs[Keys.PIN_SALT] = hashed.saltBase64
@@ -61,11 +69,15 @@ class VaultPreferencesRepository(private val context: Context) {
         val prefs = context.vaultDataStore.data.first()
         val hash = prefs[Keys.PIN_HASH].orEmpty()
         val salt = prefs[Keys.PIN_SALT].orEmpty()
-        return PinSecurityHelper.verifySecret(candidatePin, hash, salt)
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            PinSecurityHelper.verifySecret(candidatePin, hash, salt)
+        }
     }
 
     suspend fun saveBackupPassword(password: String) {
-        val hashed = PinSecurityHelper.hashSecret(password.trim())
+        val hashed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            PinSecurityHelper.hashSecret(password.trim())
+        }
         context.vaultDataStore.edit { prefs ->
             prefs[Keys.BACKUP_HASH] = hashed.hashBase64
             prefs[Keys.BACKUP_SALT] = hashed.saltBase64
@@ -76,12 +88,36 @@ class VaultPreferencesRepository(private val context: Context) {
         val prefs = context.vaultDataStore.data.first()
         val hash = prefs[Keys.BACKUP_HASH].orEmpty()
         val salt = prefs[Keys.BACKUP_SALT].orEmpty()
-        return PinSecurityHelper.verifySecret(candidate.trim(), hash, salt)
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            PinSecurityHelper.verifySecret(candidate.trim(), hash, salt)
+        }
+    }
+
+    suspend fun clearPinAndBackup() {
+        context.vaultDataStore.edit { prefs ->
+            prefs.remove(Keys.PIN_HASH)
+            prefs.remove(Keys.PIN_SALT)
+            prefs.remove(Keys.PIN_LENGTH)
+            prefs.remove(Keys.BACKUP_HASH)
+            prefs.remove(Keys.BACKUP_SALT)
+        }
     }
 
     suspend fun setAutoLockOnBackground(enabled: Boolean) {
         context.vaultDataStore.edit { prefs ->
             prefs[Keys.AUTO_LOCK_BG] = enabled
+        }
+    }
+
+    suspend fun setHideFromRecents(enabled: Boolean) {
+        context.vaultDataStore.edit { prefs ->
+            prefs[Keys.HIDE_FROM_RECENTS] = enabled
+        }
+    }
+
+    suspend fun setBlockScreenshotsInVault(enabled: Boolean) {
+        context.vaultDataStore.edit { prefs ->
+            prefs[Keys.BLOCK_SCREENSHOTS] = enabled
         }
     }
 

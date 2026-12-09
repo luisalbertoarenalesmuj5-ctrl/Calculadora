@@ -257,10 +257,43 @@ object OemCompatibilityAnalyzer {
         }
     }
 
+    fun getCurrentOemGuide(profile: DeviceRuntimeProfile): OemCompatibilityEntry {
+        val combined = "${profile.manufacturer.lowercase()} ${profile.brand.lowercase()} ${profile.model.lowercase()}"
+        return findMatchingOem(combined) ?: supportedOemCatalog.last()
+    }
+
+    fun openOemNativeHideOrSecurity(context: Context): Boolean {
+        val pm = context.packageManager
+        val oemSecurityPackages = listOf(
+            "com.miui.securitycenter",       // Xiaomi / Redmi
+            "com.oplus.safecenter",          // OPPO / Realme (Android 12+)
+            "com.coloros.safecenter",        // OPPO / Realme
+            "com.iqoo.secure",               // Vivo
+            "com.transsion.phonemaster",     // Tecno / Infinix (HiOS / XOS)
+            "com.hihonor.systemmanager",     // Honor
+            "com.huawei.systemmanager",      // Huawei
+            "com.motorola.moto"              // Motorola
+        )
+
+        for (pkg in oemSecurityPackages) {
+            try {
+                val launch = pm.getLaunchIntentForPackage(pkg)
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(launch)
+                    return true
+                }
+            } catch (_: Exception) {
+                // Fallback to next candidate or system settings
+            }
+        }
+        return openSystemSecuritySettings(context)
+    }
+
     fun openSystemSecuritySettings(context: Context): Boolean {
         val candidates = listOf(
-            Intent(Settings.ACTION_SECURITY_SETTINGS),
             Intent(Settings.ACTION_PRIVACY_SETTINGS),
+            Intent(Settings.ACTION_SECURITY_SETTINGS),
             Intent(Settings.ACTION_SETTINGS)
         )
         for (intent in candidates) {

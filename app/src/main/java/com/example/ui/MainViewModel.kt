@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -55,6 +56,7 @@ data class VaultUiState(
     val vaultSearchQuery: String = "",
     val pickerSearchQuery: String = "",
     val appIcons: Map<String, ImageBitmap> = emptyMap(),
+    val appVisibilityMap: Map<String, InstalledAppsRepository.AppVisibilityStatus> = emptyMap(),
     val deviceProfile: DeviceRuntimeProfile = OemCompatibilityAnalyzer.analyzeCurrentDevice(),
     val oemCatalog: List<OemCompatibilityEntry> = OemCompatibilityAnalyzer.supportedOemCatalog
 )
@@ -85,12 +87,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isVaultUnlocked = MutableStateFlow(false)
     val isVaultUnlocked: StateFlow<Boolean> = _isVaultUnlocked.asStateFlow()
 
+    private val cachedDeviceProfile: DeviceRuntimeProfile = OemCompatibilityAnalyzer.analyzeCurrentDevice()
     private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     private val _isLoadingInstalled = MutableStateFlow(false)
     private val _showSystemApps = MutableStateFlow(false)
     private val _vaultSearchQuery = MutableStateFlow("")
     private val _pickerSearchQuery = MutableStateFlow("")
     private val _appIcons = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    private val _appVisibilityMap = MutableStateFlow<Map<String, InstalledAppsRepository.AppVisibilityStatus>>(emptyMap())
 
     val vaultUiState: StateFlow<VaultUiState> = combine(
         vaultRepository.vaultApps,
@@ -99,7 +103,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _showSystemApps,
         _vaultSearchQuery,
         _pickerSearchQuery,
-        _appIcons
+        _appIcons,
+        _appVisibilityMap
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val vaulted = values[0] as List<VaultAppEntity>
@@ -111,6 +116,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val pickerQuery = values[5] as String
         @Suppress("UNCHECKED_CAST")
         val icons = values[6] as Map<String, ImageBitmap>
+        @Suppress("UNCHECKED_CAST")
+        val visibilityMap = values[7] as Map<String, InstalledAppsRepository.AppVisibilityStatus>
 
         VaultUiState(
             vaultedApps = vaulted,
@@ -120,7 +127,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             vaultSearchQuery = vaultQuery,
             pickerSearchQuery = pickerQuery,
             appIcons = icons,
-            deviceProfile = OemCompatibilityAnalyzer.analyzeCurrentDevice(),
+            appVisibilityMap = visibilityMap,
+            deviceProfile = cachedDeviceProfile,
             oemCatalog = OemCompatibilityAnalyzer.supportedOemCatalog
         )
     }.stateIn(
@@ -254,17 +262,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onEqualsLongClick() {
-        if (!securityState.value.isPinConfigured) {
-            _calculatorState.update { state ->
-                state.copy(
-                    expression = "",
-                    previewResult = "",
-                    justEvaluated = false,
-                    errorMessage = null,
-                    pinSetupStage = PinSetupStage.ENTER_NEW_PIN,
-                    pendingPinCandidate = null,
-                    inlineNotice = "Escribe tu PIN (4–8 dígitos) y pulsa ="
-                )
+        viewModelScope.launch {
+            val sec = preferencesRepository.securityState.first()
+            if (!sec.isPinConfigured) {
+                _calculatorState.update { state ->
+                    state.copy(
+                        expression = "",
+                        previewResult = "",
+                        justEvaluated = false,
+                        errorMessage = null,
+                        pinSetupStage = PinSetupStage.ENTER_NEW_PIN,
+                        pendingPinCandidate = null,
+                        inlineNotice = "Nuevo PIN (4–8 dígitos) y pulsa ="
+                    )
+                }
             }
         }
     }
@@ -292,7 +303,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (currentExpr.isEmpty()) return
 
         viewModelScope.launch {
-            val sec = securityState.value
+            val sec = preferencesRepository.securityState.first()
 
             // Inline first-time PIN setup directly inside the calculator keypad
             if (!sec.isPinConfigured) {
@@ -314,7 +325,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _isVaultUnlocked.value = true
                         refreshInstalledApps()
                         _events.emit(UiEvent.UnlockVault)
-                        _events.emit(UiEvent.ShowMessage("PIN configurado. La próxima vez escribe tu PIN en la calculadora y pulsa =."))
                     } else {
                         _calculatorState.update {
                             it.copy(
@@ -324,7 +334,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 errorMessage = null,
                                 pinSetupStage = PinSetupStage.NONE,
                                 pendingPinCandidate = null,
-                                inlineNotice = "Los PIN no coinciden · Inténtalo de nuevo"
+                                inlineNotice = "PIN distinto · Escríbelo de nuevo y pulsa ="
                             )
                         }
                     }
@@ -347,7 +357,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             errorMessage = null,
                             pinSetupStage = PinSetupStage.CONFIRM_PIN,
                             pendingPinCandidate = currentExpr,
-                            inlineNotice = "Confirma el PIN en la calculadora y pulsa ="
+                            inlineNotice = "Repite tu PIN y pulsa = para confirmar"
                         )
                     }
                     return@launch
@@ -500,9 +510,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun resetPinByClearingVault() {
+        viewModelScope.launch {
+            preferencesRepository.clearPinAndBackup()
+            _isVaultUnlocked.value = false
+            _calculatorState.update {
+                it.copy(
+                    expression = "",
+                    previewResult = "",
+                    inlineNotice = "Escribe tu nuevo PIN (4–8 dígitos) y pulsa ="
+                )
+            }
+            _events.emit(UiEvent.ShowMessage("PIN restablecido. Escribe un nuevo PIN de 4–8 dígitos y pulsa =."))
+        }
+    }
+
     fun setAutoLockOnBackground(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setAutoLockOnBackground(enabled)
+        }
+    }
+
+    fun setHideFromRecents(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setHideFromRecents(enabled)
+        }
+    }
+
+    fun setBlockScreenshotsInVault(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setBlockScreenshotsInVault(enabled)
         }
     }
 
@@ -533,6 +570,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val apps = installedAppsRepository.loadCompatibleInstalledApps()
             _installedApps.value = apps
             _isLoadingInstalled.value = false
+            refreshVaultAppsVisibility()
+        }
+    }
+
+    fun refreshVaultAppsVisibility() {
+        viewModelScope.launch {
+            val vaulted = vaultRepository.vaultApps.first()
+            val updatedMap = vaulted.associate { app ->
+                app.packageName to installedAppsRepository.checkLauncherVisibility(app.packageName)
+            }
+            _appVisibilityMap.value = updatedMap
         }
     }
 
@@ -560,15 +608,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun importAppToVault(appInfo: InstalledAppInfo) {
         viewModelScope.launch {
-            vaultRepository.importApp(
-                VaultAppEntity(
-                    packageName = appInfo.packageName,
-                    appName = appInfo.label,
-                    categoryLabel = appInfo.categoryLabel
-                )
+            val entity = VaultAppEntity(
+                packageName = appInfo.packageName,
+                appName = appInfo.label,
+                categoryLabel = appInfo.categoryLabel
             )
+            vaultRepository.importApp(entity)
             ensureAppIconLoaded(appInfo.packageName)
-            _events.emit(UiEvent.ShowMessage("${appInfo.label} añadida al Espacio Privado (la app original permanece intacta)."))
+            _appVisibilityMap.update { current ->
+                current + (appInfo.packageName to installedAppsRepository.checkLauncherVisibility(appInfo.packageName))
+            }
+            _events.emit(UiEvent.ShowMessage("${appInfo.label} añadida. Toca 'Ocultar icono' para ocultarla del escritorio de tu teléfono."))
         }
     }
 

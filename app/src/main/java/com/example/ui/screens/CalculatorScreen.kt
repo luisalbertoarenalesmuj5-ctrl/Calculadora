@@ -116,7 +116,8 @@ fun CalculatorScreen(
     onEqualsLongClick: () -> Unit,
     onHistoryItemSelected: (CalculationHistoryItem) -> Unit,
     onClearHistory: () -> Unit,
-    onRecoverPinWithPassword: (String, String, (Boolean, String) -> Unit) -> Unit
+    onRecoverPinWithPassword: (String, String, (Boolean, String) -> Unit) -> Unit,
+    onResetPinWithoutBackup: () -> Unit
 ) {
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var showRecoveryDialog by rememberSaveable { mutableStateOf(false) }
@@ -272,7 +273,7 @@ fun CalculatorScreen(
                                         text = uiState.inlineNotice,
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = CyberCyan,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.testTag("calc_inline_notice")
                                     )
@@ -505,7 +506,11 @@ fun CalculatorScreen(
         PinRecoveryDialog(
             hasBackupPassword = securityState.hasBackupPassword,
             onDismiss = { showRecoveryDialog = false },
-            onRecover = onRecoverPinWithPassword
+            onRecover = onRecoverPinWithPassword,
+            onResetWithoutBackup = {
+                showRecoveryDialog = false
+                onResetPinWithoutBackup()
+            }
         )
     }
 }
@@ -698,7 +703,8 @@ private fun CalculatorHistoryPanel(
 private fun PinRecoveryDialog(
     hasBackupPassword: Boolean,
     onDismiss: () -> Unit,
-    onRecover: (String, String, (Boolean, String) -> Unit) -> Unit
+    onRecover: (String, String, (Boolean, String) -> Unit) -> Unit,
+    onResetWithoutBackup: () -> Unit
 ) {
     var backupPwd by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
@@ -715,7 +721,7 @@ private fun PinRecoveryDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!hasBackupPassword) {
                     Text(
-                        text = "No configuraste una contraseña de respaldo. Por seguridad local sin nube, introduce tu PIN actual seguido de (=) para entrar al Espacio Privado y cambiarlo desde Ajustes.",
+                        text = "Si olvidaste tu PIN y no configuraste una contraseña de respaldo, puedes restablecer el PIN para crear uno nuevo en la calculadora (tus aplicaciones instaladas en el teléfono no se borran).",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 } else {
@@ -765,6 +771,13 @@ private fun PinRecoveryDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = RoyalPurple)
                 ) {
                     Text("Restablecer PIN")
+                }
+            } else {
+                Button(
+                    onClick = onResetWithoutBackup,
+                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue)
+                ) {
+                    Text("Crear nuevo PIN")
                 }
             }
         },

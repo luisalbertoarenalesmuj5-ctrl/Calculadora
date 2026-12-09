@@ -62,6 +62,8 @@ fun SecurityTab(
     onChangePin: (String, String, String, (Boolean, String) -> Unit) -> Unit,
     onUpdateBackupPassword: (String, String, (Boolean, String) -> Unit) -> Unit,
     onSetAutoLockOnBackground: (Boolean) -> Unit,
+    onSetHideFromRecents: (Boolean) -> Unit,
+    onSetBlockScreenshotsInVault: (Boolean) -> Unit,
     onLockNow: () -> Unit
 ) {
     var currentPin by remember { mutableStateOf("") }
@@ -75,7 +77,9 @@ fun SecurityTab(
     var backupFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("security_list"),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -128,6 +132,60 @@ fun SecurityTab(
                                 checkedTrackColor = ElectricBlue
                             ),
                             modifier = Modifier.testTag("auto_lock_switch")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Ocultar de apps recientes",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Oculta Calculator Vault Pro del selector de multitarea de Android.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = securityState.hideFromRecents,
+                            onCheckedChange = onSetHideFromRecents,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = RoyalPurple
+                            )
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Bloquear capturas en Espacio Privado",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "Evita capturas y vistas previas mientras ves tus apps privadas.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = securityState.blockScreenshotsInVault,
+                            onCheckedChange = onSetBlockScreenshotsInVault,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = ElectricBlue
+                            )
                         )
                     }
 
