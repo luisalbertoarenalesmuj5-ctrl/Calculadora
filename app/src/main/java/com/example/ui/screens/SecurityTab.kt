@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.data.device.PrivateLauncherStatus
 import com.example.data.local.VaultSecurityState
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.ElectricBlue
@@ -59,11 +60,14 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun SecurityTab(
     securityState: VaultSecurityState,
+    privateLauncherStatus: PrivateLauncherStatus,
     onChangePin: (String, String, String, (Boolean, String) -> Unit) -> Unit,
     onUpdateBackupPassword: (String, String, (Boolean, String) -> Unit) -> Unit,
     onSetAutoLockOnBackground: (Boolean) -> Unit,
     onSetHideFromRecents: (Boolean) -> Unit,
     onSetBlockScreenshotsInVault: (Boolean) -> Unit,
+    onSetPrivateLauncherEnabled: (Boolean) -> Unit,
+    onOpenHomeLauncherSettings: () -> Unit,
     onLockNow: () -> Unit
 ) {
     var currentPin by remember { mutableStateOf("") }
@@ -187,6 +191,56 @@ fun SecurityTab(
                                 checkedTrackColor = ElectricBlue
                             )
                         )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Modo Lanzador Privado (Ocultar apps)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = if (privateLauncherStatus.isDefaultHome) {
+                                    "Activo como pantalla de inicio: las apps importadas desaparecen del cajón de aplicaciones."
+                                } else {
+                                    "Activa y selecciona 'Calculadora Inicio' como pantalla de inicio para ocultar iconos sin root."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (privateLauncherStatus.isDefaultHome) EmeraldSafe else TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = privateLauncherStatus.isComponentEnabled,
+                            onCheckedChange = onSetPrivateLauncherEnabled,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = EmeraldSafe
+                            ),
+                            modifier = Modifier.testTag("private_launcher_switch")
+                        )
+                    }
+
+                    if (privateLauncherStatus.isComponentEnabled) {
+                        OutlinedButton(
+                            onClick = onOpenHomeLauncherSettings,
+                            shape = RoundedCornerShape(14.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, CyberCyan.copy(alpha = 0.55f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (privateLauncherStatus.isDefaultHome) {
+                                    "Cambiar lanzador predeterminado del teléfono"
+                                } else {
+                                    "Seleccionar 'Calculadora Inicio' como pantalla principal"
+                                },
+                                color = CyberCyan
+                            )
+                        }
                     }
 
                     OutlinedButton(

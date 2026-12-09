@@ -263,19 +263,36 @@ object OemCompatibilityAnalyzer {
     }
 
     fun openOemNativeHideOrSecurity(context: Context): Boolean {
-        val pm = context.packageManager
-        val oemSecurityPackages = listOf(
-            "com.miui.securitycenter",       // Xiaomi / Redmi
-            "com.oplus.safecenter",          // OPPO / Realme (Android 12+)
-            "com.coloros.safecenter",        // OPPO / Realme
-            "com.iqoo.secure",               // Vivo
-            "com.transsion.phonemaster",     // Tecno / Infinix (HiOS / XOS)
-            "com.hihonor.systemmanager",     // Honor
-            "com.huawei.systemmanager",      // Huawei
-            "com.motorola.moto"              // Motorola
-        )
+        val profile = analyzeCurrentDevice()
+        if (profile.status == DeviceCompatibilityStatus.EXCLUDED_SAMSUNG) {
+            return openSystemSecuritySettings(context)
+        }
 
-        for (pkg in oemSecurityPackages) {
+        val pm = context.packageManager
+        val matchedOemId = getCurrentOemGuide(profile).id
+        val prioritizedPackages = when (matchedOemId) {
+            "xiaomi", "redmi" -> listOf("com.miui.securitycenter")
+            "oppo", "realme" -> listOf("com.oplus.safecenter", "com.coloros.safecenter")
+            "vivo" -> listOf("com.iqoo.secure")
+            "tecno", "infinix" -> listOf("com.transsion.phonemaster")
+            "honor" -> listOf("com.hihonor.systemmanager", "com.huawei.systemmanager")
+            "huawei" -> listOf("com.huawei.systemmanager")
+            "motorola" -> listOf("com.motorola.moto")
+            else -> emptyList()
+        }
+
+        val allOemPackages = (prioritizedPackages + listOf(
+            "com.miui.securitycenter",
+            "com.oplus.safecenter",
+            "com.coloros.safecenter",
+            "com.iqoo.secure",
+            "com.transsion.phonemaster",
+            "com.hihonor.systemmanager",
+            "com.huawei.systemmanager",
+            "com.motorola.moto"
+        )).distinct()
+
+        for (pkg in allOemPackages) {
             try {
                 val launch = pm.getLaunchIntentForPackage(pkg)
                 if (launch != null) {

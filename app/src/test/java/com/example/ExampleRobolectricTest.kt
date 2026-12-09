@@ -52,7 +52,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `launcher visibility detects installed vs missing packages`() {
+  fun `launcher visibility detects installed vs missing packages and toggles private launcher`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val repo = com.example.data.device.InstalledAppsRepository(context)
     val missingStatus = repo.checkLauncherVisibility("com.nonexistent.fake.app.pkg")
@@ -60,6 +60,11 @@ class ExampleRobolectricTest {
       com.example.data.device.InstalledAppsRepository.AppVisibilityStatus.NOT_INSTALLED,
       missingStatus
     )
+
+    assertEquals(true, repo.setPrivateLauncherComponentEnabled(true))
+    assertEquals(true, repo.isPrivateLauncherComponentEnabled())
+    assertEquals(true, repo.setPrivateLauncherComponentEnabled(false))
+    assertEquals(false, repo.isPrivateLauncherComponentEnabled())
   }
 
   @get:org.junit.Rule
@@ -102,6 +107,7 @@ class ExampleRobolectricTest {
         .fetchSemanticsNodes().isNotEmpty()
     }
     composeTestRule.onNode(hasTestTag("lock_vault_button")).assertExists()
+    composeTestRule.onNode(hasTestTag("private_hiding_mode_card")).assertExists()
 
     // 3. Switch to Compatibility & Security tabs inside Vault
     composeTestRule.onNode(hasTestTag("tab_compatibility")).performClick()
@@ -110,6 +116,7 @@ class ExampleRobolectricTest {
 
     composeTestRule.onNode(hasTestTag("tab_security")).performClick()
     composeTestRule.waitForIdle()
+    composeTestRule.onNode(hasTestTag("private_launcher_switch")).assertExists()
     composeTestRule.onNode(hasText("Ocultar de apps recientes")).assertExists()
     composeTestRule.onNode(hasText("Bloquear capturas en Espacio Privado")).assertExists()
     composeTestRule.onNode(hasTestTag("security_list"))

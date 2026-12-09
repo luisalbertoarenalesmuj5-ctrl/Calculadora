@@ -9,6 +9,7 @@ import com.example.data.device.InstalledAppInfo
 import com.example.data.device.InstalledAppsRepository
 import com.example.data.device.OemCompatibilityAnalyzer
 import com.example.data.device.OemCompatibilityEntry
+import com.example.data.device.PrivateLauncherStatus
 import com.example.data.local.VaultAppEntity
 import com.example.data.local.VaultDatabase
 import com.example.data.local.VaultPreferencesRepository
@@ -57,6 +58,7 @@ data class VaultUiState(
     val pickerSearchQuery: String = "",
     val appIcons: Map<String, ImageBitmap> = emptyMap(),
     val appVisibilityMap: Map<String, InstalledAppsRepository.AppVisibilityStatus> = emptyMap(),
+    val privateLauncherStatus: PrivateLauncherStatus = PrivateLauncherStatus(),
     val deviceProfile: DeviceRuntimeProfile = OemCompatibilityAnalyzer.analyzeCurrentDevice(),
     val oemCatalog: List<OemCompatibilityEntry> = OemCompatibilityAnalyzer.supportedOemCatalog
 )
@@ -95,6 +97,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _pickerSearchQuery = MutableStateFlow("")
     private val _appIcons = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     private val _appVisibilityMap = MutableStateFlow<Map<String, InstalledAppsRepository.AppVisibilityStatus>>(emptyMap())
+    private val _privateLauncherStatus = MutableStateFlow(installedAppsRepository.getPrivateLauncherStatus())
 
     val vaultUiState: StateFlow<VaultUiState> = combine(
         vaultRepository.vaultApps,
@@ -104,7 +107,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _vaultSearchQuery,
         _pickerSearchQuery,
         _appIcons,
-        _appVisibilityMap
+        _appVisibilityMap,
+        _privateLauncherStatus
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val vaulted = values[0] as List<VaultAppEntity>
@@ -118,6 +122,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val icons = values[6] as Map<String, ImageBitmap>
         @Suppress("UNCHECKED_CAST")
         val visibilityMap = values[7] as Map<String, InstalledAppsRepository.AppVisibilityStatus>
+        val launcherStatus = values[8] as PrivateLauncherStatus
 
         VaultUiState(
             vaultedApps = vaulted,
@@ -128,6 +133,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             pickerSearchQuery = pickerQuery,
             appIcons = icons,
             appVisibilityMap = visibilityMap,
+            privateLauncherStatus = launcherStatus,
             deviceProfile = cachedDeviceProfile,
             oemCatalog = OemCompatibilityAnalyzer.supportedOemCatalog
         )
@@ -581,6 +587,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 app.packageName to installedAppsRepository.checkLauncherVisibility(app.packageName)
             }
             _appVisibilityMap.value = updatedMap
+            _privateLauncherStatus.value = installedAppsRepository.getPrivateLauncherStatus()
+        }
+    }
+
+    fun setPrivateLauncherEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            val wasDefault = installedAppsRepository.isDefaultHomeLauncher()
+            val updated = installedAppsRepository.setPrivateLauncherComponentEnabled(enabled)
+            _privateLauncherStatus.value = installedAppsRepository.getPrivateLauncherStatus()
+            if (!updated) {
+                _events.emit(UiEvent.ShowMessage("No se pudo cambiar el estado del Lanzador Privado en este dispositivo."))
+                return@launch
+            }
+            if (enabled) {
+                installedAppsRepository.openHomeLauncherChooser()
+                _events.emit(UiEvent.ShowMessage("Selecciona 'Calculadora Inicio' como pantalla principal para ocultar tus apps del cajón."))
+            } else {
+                if (wasDefault) {
+                    installedAppsRepository.openHomeLauncherChooser()
+                }
+                _events.emit(UiEvent.ShowMessage("Modo Lanzador Privado desactivado."))
+            }
+        }
+    }
+
+    fun openHomeLauncherSettings() {
+        if (!installedAppsRepository.isPrivateLauncherComponentEnabled()) {
+            installedAppsRepository.setPrivateLauncherComponentEnabled(true)
+        }
+        _privateLauncherStatus.value = installedAppsRepository.getPrivateLauncherStatus()
+        val opened = installedAppsRepository.openHomeLauncherChooser()
+        if (!opened) {
+            viewModelScope.launch {
+                _events.emit(UiEvent.ShowMessage("Abre Ajustes > Aplicaciones > App de inicio para seleccionar 'Calculadora Inicio'."))
+            }
         }
     }
 
@@ -618,7 +659,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _appVisibilityMap.update { current ->
                 current + (appInfo.packageName to installedAppsRepository.checkLauncherVisibility(appInfo.packageName))
             }
-            _events.emit(UiEvent.ShowMessage("${appInfo.label} añadida. Toca 'Ocultar icono' para ocultarla del escritorio de tu teléfono."))
+            val launcherStatus = installedAppsRepository.getPrivateLauncherStatus()
+            _privateLauncherStatus.value = launcherStatus
+            val msg = if (launcherStatus.isDefaultHome) {
+                "${appInfo.label} oculta del Lanzador Privado y protegida con PIN."
+            } else {
+                "${appInfo.label} añadida. Toca 'Ocultar icono del escritorio' para ocultarla."
+            }
+            _events.emit(UiEvent.ShowMessage(msg))
         }
     }
 

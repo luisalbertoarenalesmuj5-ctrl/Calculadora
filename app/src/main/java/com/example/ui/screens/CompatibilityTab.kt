@@ -322,10 +322,10 @@ private fun AndroidLimitationsCard() {
                     style = MaterialTheme.typography.labelLarge,
                     color = CyberCyan
                 )
-                BulletLine("Disfraza el acceso detrás de una calculadora real funcional.")
-                BulletLine("Crea un Espacio Privado con PIN y contraseña para abrir tus apps compatibles.")
+                BulletLine("Disfraza el acceso detrás de una calculadora real funcional con PIN local.")
+                BulletLine("Alternativa universal compatible (Modo Lanzador Privado): reemplaza opcionalmente el cajón de aplicaciones para ocultar de inmediato los iconos importados sin root.")
                 BulletLine("Nunca elimina, desinstala ni modifica los archivos de tus aplicaciones originales.")
-                BulletLine("Te guía paso a paso para activar el ocultamiento nativo de tu fabricante (MIUI, ColorOS, XOS, EMUI, etc.) si deseas ocultar también el acceso directo del escritorio.")
+                BulletLine("Te guía paso a paso al ajuste nativo de tu fabricante (Xiaomi, Redmi, Motorola, Huawei, Honor, OPPO, Realme, Vivo, Tecno e Infinix) si prefieres mantener tu lanzador original.")
             }
         }
     }

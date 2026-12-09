@@ -221,6 +221,8 @@ fun CalculatorVaultApp(
                     onSetAutoLockOnBackground = viewModel::setAutoLockOnBackground,
                     onSetHideFromRecents = viewModel::setHideFromRecents,
                     onSetBlockScreenshotsInVault = viewModel::setBlockScreenshotsInVault,
+                    onSetPrivateLauncherEnabled = viewModel::setPrivateLauncherEnabled,
+                    onOpenHomeLauncherSettings = viewModel::openHomeLauncherSettings,
                     onRefreshVisibility = viewModel::refreshVaultAppsVisibility
                 )
             }

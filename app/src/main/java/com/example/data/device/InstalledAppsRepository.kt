@@ -1,5 +1,6 @@
 package com.example.data.device
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -13,6 +14,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.example.PrivateLauncherActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -24,6 +26,11 @@ data class InstalledAppInfo(
     val categoryLabel: String,
     val isSystemApp: Boolean,
     val isLaunchable: Boolean
+)
+
+data class PrivateLauncherStatus(
+    val isComponentEnabled: Boolean = false,
+    val isDefaultHome: Boolean = false
 )
 
 class InstalledAppsRepository(private val context: Context) {
@@ -151,14 +158,112 @@ class InstalledAppsRepository(private val context: Context) {
         }
     }
 
-    fun launchApp(packageName: String): Boolean {
+    fun getPrivateLauncherStatus(): PrivateLauncherStatus {
+        return PrivateLauncherStatus(
+            isComponentEnabled = isPrivateLauncherComponentEnabled(),
+            isDefaultHome = isDefaultHomeLauncher()
+        )
+    }
+
+    fun isPrivateLauncherComponentEnabled(): Boolean {
         return try {
-            val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            val component = ComponentName(context, PrivateLauncherActivity::class.java)
+            context.packageManager.getComponentEnabledSetting(component) ==
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun setPrivateLauncherComponentEnabled(enabled: Boolean): Boolean {
+        return try {
+            val component = ComponentName(context, PrivateLauncherActivity::class.java)
+            val newState = if (enabled) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            context.packageManager.setComponentEnabledSetting(
+                component,
+                newState,
+                PackageManager.DONT_KILL_APP
+            )
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    fun isDefaultHomeLauncher(): Boolean {
+        return try {
+            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+            }
+            val resolveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.resolveActivity(
+                    homeIntent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            }
+            resolveInfo?.activityInfo?.packageName == context.packageName
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun openHomeLauncherChooser(): Boolean {
+        val candidates = listOf(
+            Intent(Settings.ACTION_HOME_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (intent in candidates) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (intent.resolveActivity(context.packageManager) != null) {
+                    context.startActivity(intent)
+                    return true
+                }
+            } catch (_: Exception) {
+                // Try fallback
+            }
+        }
+        return false
+    }
+
+    fun launchApp(packageName: String): Boolean {
+        try {
+            val pm = context.packageManager
+            val directIntent = pm.getLaunchIntentForPackage(packageName)
+            if (directIntent != null) {
+                directIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(directIntent)
+                return true
+            }
+
+            // Fallback: resolve exported MAIN/LAUNCHER component directly
+            val queryIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                setPackage(packageName)
+            }
+            val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(queryIntent, PackageManager.ResolveInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(queryIntent, 0)
+            }
+            val activityInfo = resolved.firstOrNull()?.activityInfo ?: return false
+            val componentIntent = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                component = ComponentName(activityInfo.packageName, activityInfo.name)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            }
+            context.startActivity(componentIntent)
+            return true
+        } catch (_: Exception) {
+            return false
         }
     }
 

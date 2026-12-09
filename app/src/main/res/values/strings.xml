@@ -13,5 +13,5 @@
     <string name="cd_remove_from_vault">Quitar del espacio privado</string>
     <string name="cd_pin_app">Fijar aplicación</string>
     <string name="cd_system_app_info">Información del sistema de la aplicación</string>
-    <string name="cd_setup_pin">Configurar acceso privado</string>
+    <string name="private_launcher_label">Calculadora Inicio</string>
 </resources>

@@ -29,8 +29,10 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Launch
 import androidx.compose.material.icons.filled.Add
@@ -107,6 +109,7 @@ import com.example.data.device.DeviceCompatibilityStatus
 import com.example.data.device.InstalledAppInfo
 import com.example.data.device.InstalledAppsRepository.AppVisibilityStatus
 import com.example.data.device.OemCompatibilityAnalyzer
+import com.example.data.device.PrivateLauncherStatus
 import com.example.data.local.VaultAppEntity
 import com.example.data.local.VaultSecurityState
 import com.example.ui.VaultUiState
@@ -147,6 +150,8 @@ fun VaultScreen(
     onSetAutoLockOnBackground: (Boolean) -> Unit,
     onSetHideFromRecents: (Boolean) -> Unit,
     onSetBlockScreenshotsInVault: (Boolean) -> Unit,
+    onSetPrivateLauncherEnabled: (Boolean) -> Unit,
+    onOpenHomeLauncherSettings: () -> Unit,
     onRefreshVisibility: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -261,6 +266,8 @@ fun VaultScreen(
                                 onRemoveApp = onRemoveApp,
                                 onOpenAppSystemDetails = onOpenAppSystemDetails,
                                 onOpenHideAssistant = { hideAssistantApp = it },
+                                onSetPrivateLauncherEnabled = onSetPrivateLauncherEnabled,
+                                onOpenHomeLauncherSettings = onOpenHomeLauncherSettings,
                                 onRefreshVisibility = onRefreshVisibility,
                                 onEnsureIconLoaded = onEnsureIconLoaded
                             )
@@ -270,11 +277,14 @@ fun VaultScreen(
                             )
                             else -> SecurityTab(
                                 securityState = securityState,
+                                privateLauncherStatus = uiState.privateLauncherStatus,
                                 onChangePin = onChangePin,
                                 onUpdateBackupPassword = onUpdateBackupPassword,
                                 onSetAutoLockOnBackground = onSetAutoLockOnBackground,
                                 onSetHideFromRecents = onSetHideFromRecents,
                                 onSetBlockScreenshotsInVault = onSetBlockScreenshotsInVault,
+                                onSetPrivateLauncherEnabled = onSetPrivateLauncherEnabled,
+                                onOpenHomeLauncherSettings = onOpenHomeLauncherSettings,
                                 onLockNow = onLockClick
                             )
                         }
@@ -314,7 +324,10 @@ fun VaultScreen(
         OemHideAssistantDialog(
             app = targetApp,
             visibilityStatus = uiState.appVisibilityMap[targetApp.packageName],
+            privateLauncherStatus = uiState.privateLauncherStatus,
             deviceProfile = uiState.deviceProfile,
+            onEnablePrivateLauncher = { onSetPrivateLauncherEnabled(true) },
+            onOpenHomeLauncherSettings = onOpenHomeLauncherSettings,
             onOpenOemHide = {
                 OemCompatibilityAnalyzer.openOemNativeHideOrSecurity(context)
             },
@@ -494,6 +507,8 @@ private fun PrivateSpaceAppsTab(
     onRemoveApp: (String, String) -> Unit,
     onOpenAppSystemDetails: (String) -> Unit,
     onOpenHideAssistant: (VaultAppEntity) -> Unit,
+    onSetPrivateLauncherEnabled: (Boolean) -> Unit,
+    onOpenHomeLauncherSettings: () -> Unit,
     onRefreshVisibility: () -> Unit,
     onEnsureIconLoaded: (String) -> Unit
 ) {
@@ -510,13 +525,24 @@ private fun PrivateSpaceAppsTab(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("vault_apps_grid")
     ) {
         // Hero Banner
         item(span = { GridItemSpan(maxLineSpan) }) {
             VaultHeroBanner(
                 vaultedCount = uiState.vaultedApps.size,
                 deviceProfile = uiState.deviceProfile
+            )
+        }
+
+        // Private Home Launcher Status & Real App Hiding Toggle
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            PrivateHidingModeCard(
+                launcherStatus = uiState.privateLauncherStatus,
+                onEnablePrivateLauncher = { onSetPrivateLauncherEnabled(true) },
+                onOpenHomeSettings = onOpenHomeLauncherSettings
             )
         }
 
@@ -582,11 +608,96 @@ private fun PrivateSpaceAppsTab(
                     app = app,
                     icon = uiState.appIcons[app.packageName],
                     visibilityStatus = uiState.appVisibilityMap[app.packageName],
+                    isHiddenInPrivateLauncher = uiState.privateLauncherStatus.isDefaultHome,
                     onLaunch = { onLaunchApp(app) },
                     onHideAssistant = { onOpenHideAssistant(app) },
                     onTogglePin = { onTogglePinApp(app) },
                     onSystemDetails = { onOpenAppSystemDetails(app.packageName) },
                     onRemove = { onRemoveApp(app.packageName, app.appName) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrivateHidingModeCard(
+    launcherStatus: PrivateLauncherStatus,
+    onEnablePrivateLauncher: () -> Unit,
+    onOpenHomeSettings: () -> Unit
+) {
+    val (accentColor, titleText, subtitleText, buttonText) = when {
+        launcherStatus.isDefaultHome -> listOf(
+            EmeraldSafe,
+            "Ocultación real activa (Lanzador Privado)",
+            "Las apps importadas desaparecen del cajón de aplicaciones sin borrar las originales.",
+            "Cambiar inicio"
+        )
+        launcherStatus.isComponentEnabled -> listOf(
+            AmberNotice,
+            "Paso final: selecciona 'Calculadora Inicio'",
+            "Elige 'Calculadora Inicio' como pantalla principal predeterminada para ocultar los iconos.",
+            "Elegir inicio"
+        )
+        else -> listOf(
+            RoyalPurple,
+            "Ocultar iconos del cajón de aplicaciones",
+            "Activa el Modo Lanzador Privado compatible (sin root) o usa los ajustes de tu fabricante.",
+            "Activar"
+        )
+    }
+
+    val color = accentColor as Color
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = ObsidianSurface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("private_hiding_mode_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.VisibilityOff,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(22.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = titleText as String,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = color
+                )
+                Text(
+                    text = subtitleText as String,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    if (launcherStatus.isComponentEnabled) {
+                        onOpenHomeSettings()
+                    } else {
+                        onEnablePrivateLauncher()
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.6f)),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.testTag("private_hiding_mode_action")
+            ) {
+                Text(
+                    text = buttonText as String,
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
         }
@@ -740,15 +851,20 @@ private fun VaultAppCard(
     app: VaultAppEntity,
     icon: ImageBitmap?,
     visibilityStatus: AppVisibilityStatus?,
+    isHiddenInPrivateLauncher: Boolean,
     onLaunch: () -> Unit,
     onHideAssistant: () -> Unit,
     onTogglePin: () -> Unit,
     onSystemDetails: () -> Unit,
     onRemove: () -> Unit
 ) {
-    val (statusLabel, statusColor) = when (visibilityStatus) {
-        AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM -> "Oculta en lanzador" to EmeraldSafe
-        AppVisibilityStatus.NOT_INSTALLED -> "No instalada" to RoseAlert
+    val isEffectivelyHidden =
+        visibilityStatus == AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM || isHiddenInPrivateLauncher
+
+    val (statusLabel, statusColor) = when {
+        visibilityStatus == AppVisibilityStatus.NOT_INSTALLED -> "No instalada" to RoseAlert
+        visibilityStatus == AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM -> "Oculta en sistema" to EmeraldSafe
+        isHiddenInPrivateLauncher -> "Oculta en Lanzador Privado" to EmeraldSafe
         else -> "Icono visible en inicio" to AmberNotice
     }
 
@@ -835,7 +951,7 @@ private fun VaultAppCard(
                 shape = RoundedCornerShape(12.dp),
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
-                    if (visibilityStatus == AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM) {
+                    if (isEffectivelyHidden) {
                         EmeraldSafe.copy(alpha = 0.45f)
                     } else {
                         RoyalPurple.copy(alpha = 0.55f)
@@ -849,13 +965,13 @@ private fun VaultAppCard(
                 Icon(
                     imageVector = Icons.Outlined.VisibilityOff,
                     contentDescription = null,
-                    tint = if (visibilityStatus == AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM) EmeraldSafe else RoyalPurple,
+                    tint = if (isEffectivelyHidden) EmeraldSafe else RoyalPurple,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (visibilityStatus == AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM) {
-                        "Oculta en lanzador · Gestionar"
+                    text = if (isEffectivelyHidden) {
+                        "Oculta · Gestionar opciones"
                     } else {
                         "Ocultar icono del escritorio"
                     },
@@ -919,7 +1035,10 @@ private fun VaultAppCard(
 private fun OemHideAssistantDialog(
     app: VaultAppEntity,
     visibilityStatus: AppVisibilityStatus?,
+    privateLauncherStatus: PrivateLauncherStatus,
     deviceProfile: com.example.data.device.DeviceRuntimeProfile,
+    onEnablePrivateLauncher: () -> Unit,
+    onOpenHomeLauncherSettings: () -> Unit,
     onOpenOemHide: () -> Unit,
     onOpenAppSystemDetails: () -> Unit,
     onRefreshStatus: () -> Unit,
@@ -928,10 +1047,16 @@ private fun OemHideAssistantDialog(
     val oemGuide = remember(deviceProfile) {
         OemCompatibilityAnalyzer.getCurrentOemGuide(deviceProfile)
     }
-    val (statusText, statusColor) = when (visibilityStatus) {
-        AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM -> "Oculta o deshabilitada en el sistema" to EmeraldSafe
-        AppVisibilityStatus.NOT_INSTALLED -> "No encontrada en el dispositivo" to RoseAlert
-        else -> "Visible actualmente en el lanzador del teléfono" to AmberNotice
+    val isExcludedSamsung = deviceProfile.status == DeviceCompatibilityStatus.EXCLUDED_SAMSUNG
+    val (statusText, statusColor) = when {
+        visibilityStatus == AppVisibilityStatus.NOT_INSTALLED ->
+            "No encontrada en el dispositivo" to RoseAlert
+        visibilityStatus == AppVisibilityStatus.HIDDEN_OR_DISABLED_IN_SYSTEM ->
+            "Oculta o deshabilitada en el sistema" to EmeraldSafe
+        privateLauncherStatus.isDefaultHome ->
+            "Oculta activamente en el Lanzador Privado" to EmeraldSafe
+        else ->
+            "Visible actualmente en el lanzador del teléfono" to AmberNotice
     }
 
     AlertDialog(
@@ -958,7 +1083,10 @@ private fun OemHideAssistantDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = statusColor.copy(alpha = 0.14f),
@@ -974,10 +1102,33 @@ private fun OemHideAssistantDialog(
                 }
 
                 Text(
-                    text = "Android (8–15+) impide por seguridad que apps externas borren iconos del escritorio de otras apps sin permisos del sistema. Usa el ajuste nativo de tu dispositivo para ocultarla del lanzador sin eliminarla:",
+                    text = "Por seguridad de Android (8–15+), una app externa no puede borrar iconos de otro lanzador sin root. Elige cómo ocultarla sin eliminar la app original:",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
+
+                Button(
+                    onClick = {
+                        if (privateLauncherStatus.isComponentEnabled) {
+                            onOpenHomeLauncherSettings()
+                        } else {
+                            onEnablePrivateLauncher()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RoyalPurple),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("activate_private_launcher_dialog_button")
+                ) {
+                    Text(
+                        text = when {
+                            privateLauncherStatus.isDefaultHome -> "Lanzador Privado activo · Cambiar"
+                            privateLauncherStatus.isComponentEnabled -> "Elegir 'Calculadora Inicio' como inicio"
+                            else -> "Activar Lanzador Privado (Ocultar ahora)"
+                        }
+                    )
+                }
 
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -989,35 +1140,45 @@ private fun OemHideAssistantDialog(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val headerTitle = if (deviceProfile.status == DeviceCompatibilityStatus.EXCLUDED_SAMSUNG) {
-                            "Ajustes del sistema (Samsung excluido)"
+                        val headerTitle = if (isExcludedSamsung) {
+                            "Dispositivo Samsung excluido de soporte OEM"
                         } else {
                             "${oemGuide.manufacturerName} · ${oemGuide.nativeHideFeatureName}"
                         }
                         Text(
                             text = headerTitle,
                             style = MaterialTheme.typography.titleMedium,
-                            color = CyberCyan
+                            color = if (isExcludedSamsung) RoseAlert else CyberCyan
                         )
-                        oemGuide.integrationSteps.forEachIndexed { index, step ->
+                        if (isExcludedSamsung) {
                             Text(
-                                text = "${index + 1}. $step",
+                                text = "Samsung no está incluido como dispositivo objetivo en Calculator Vault Pro.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = TextSecondary
                             )
+                        } else {
+                            oemGuide.integrationSteps.forEachIndexed { index, step ->
+                                Text(
+                                    text = "${index + 1}. $step",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextSecondary
+                                )
+                            }
                         }
                     }
                 }
 
-                Button(
-                    onClick = onOpenOemHide,
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("open_oem_hide_settings_button")
-                ) {
-                    Text("Abrir ocultación / seguridad del sistema")
+                if (!isExcludedSamsung) {
+                    Button(
+                        onClick = onOpenOemHide,
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("open_oem_hide_settings_button")
+                    ) {
+                        Text("Abrir ocultación nativa (${oemGuide.manufacturerName})")
+                    }
                 }
 
                 Row(
