@@ -1,0 +1,612 @@
+package com.example.ui
+
+import android.app.Application
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.device.DeviceRuntimeProfile
+import com.example.data.device.InstalledAppInfo
+import com.example.data.device.InstalledAppsRepository
+import com.example.data.device.OemCompatibilityAnalyzer
+import com.example.data.device.OemCompatibilityEntry
+import com.example.data.local.VaultAppEntity
+import com.example.data.local.VaultDatabase
+import com.example.data.local.VaultPreferencesRepository
+import com.example.data.local.VaultRepository
+import com.example.data.local.VaultSecurityState
+import com.example.domain.CalculationHistoryItem
+import com.example.domain.CalculatorEngine
+import com.example.domain.PinSecurityHelper
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+enum class PinSetupStage {
+    NONE,
+    ENTER_NEW_PIN,
+    CONFIRM_PIN
+}
+
+data class CalculatorUiState(
+    val expression: String = "",
+    val previewResult: String = "",
+    val lastEvaluatedExpression: String = "",
+    val justEvaluated: Boolean = false,
+    val errorMessage: String? = null,
+    val history: List<CalculationHistoryItem> = emptyList(),
+    val pinSetupStage: PinSetupStage = PinSetupStage.NONE,
+    val pendingPinCandidate: String? = null,
+    val inlineNotice: String? = null
+)
+
+data class VaultUiState(
+    val vaultedApps: List<VaultAppEntity> = emptyList(),
+    val installedApps: List<InstalledAppInfo> = emptyList(),
+    val isLoadingInstalledApps: Boolean = false,
+    val showSystemAppsInPicker: Boolean = false,
+    val vaultSearchQuery: String = "",
+    val pickerSearchQuery: String = "",
+    val appIcons: Map<String, ImageBitmap> = emptyMap(),
+    val deviceProfile: DeviceRuntimeProfile = OemCompatibilityAnalyzer.analyzeCurrentDevice(),
+    val oemCatalog: List<OemCompatibilityEntry> = OemCompatibilityAnalyzer.supportedOemCatalog
+)
+
+sealed interface UiEvent {
+    data object UnlockVault : UiEvent
+    data object LockToCalculator : UiEvent
+    data class ShowMessage(val message: String) : UiEvent
+}
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val database = VaultDatabase.getInstance(application)
+    private val vaultRepository = VaultRepository(database.vaultAppDao())
+    private val preferencesRepository = VaultPreferencesRepository(application)
+    private val installedAppsRepository = InstalledAppsRepository(application)
+
+    private val _calculatorState = MutableStateFlow(CalculatorUiState())
+    val calculatorState: StateFlow<CalculatorUiState> = _calculatorState.asStateFlow()
+
+    val securityState: StateFlow<VaultSecurityState> = preferencesRepository.securityState
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = VaultSecurityState()
+        )
+
+    private val _isVaultUnlocked = MutableStateFlow(false)
+    val isVaultUnlocked: StateFlow<Boolean> = _isVaultUnlocked.asStateFlow()
+
+    private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
+    private val _isLoadingInstalled = MutableStateFlow(false)
+    private val _showSystemApps = MutableStateFlow(false)
+    private val _vaultSearchQuery = MutableStateFlow("")
+    private val _pickerSearchQuery = MutableStateFlow("")
+    private val _appIcons = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+
+    val vaultUiState: StateFlow<VaultUiState> = combine(
+        vaultRepository.vaultApps,
+        _installedApps,
+        _isLoadingInstalled,
+        _showSystemApps,
+        _vaultSearchQuery,
+        _pickerSearchQuery,
+        _appIcons
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val vaulted = values[0] as List<VaultAppEntity>
+        @Suppress("UNCHECKED_CAST")
+        val installed = values[1] as List<InstalledAppInfo>
+        val loading = values[2] as Boolean
+        val showSystem = values[3] as Boolean
+        val vaultQuery = values[4] as String
+        val pickerQuery = values[5] as String
+        @Suppress("UNCHECKED_CAST")
+        val icons = values[6] as Map<String, ImageBitmap>
+
+        VaultUiState(
+            vaultedApps = vaulted,
+            installedApps = installed,
+            isLoadingInstalledApps = loading,
+            showSystemAppsInPicker = showSystem,
+            vaultSearchQuery = vaultQuery,
+            pickerSearchQuery = pickerQuery,
+            appIcons = icons,
+            deviceProfile = OemCompatibilityAnalyzer.analyzeCurrentDevice(),
+            oemCatalog = OemCompatibilityAnalyzer.supportedOemCatalog
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = VaultUiState()
+    )
+
+    private val _events = MutableSharedFlow<UiEvent>()
+    val events: SharedFlow<UiEvent> = _events.asSharedFlow()
+
+    init {
+        refreshInstalledApps()
+    }
+
+    // region Calculator Actions
+
+    fun onCalculatorDigit(digit: String) {
+        _calculatorState.update { state ->
+            val base = if (state.justEvaluated) "" else state.expression
+            val next = if (base == "0" && digit != ".") digit else base + digit
+            updatePreview(state.copy(expression = next, justEvaluated = false, errorMessage = null))
+        }
+    }
+
+    fun onCalculatorOperator(op: String) {
+        _calculatorState.update { state ->
+            val current = state.expression
+            if (current.isEmpty()) {
+                if (op == "-") {
+                    return@update updatePreview(state.copy(expression = "-", justEvaluated = false, errorMessage = null))
+                }
+                return@update state
+            }
+            val operators = setOf('+', '-', '×', '÷')
+            val lastChar = current.last()
+            val next = if (lastChar in operators) {
+                current.dropLast(1) + op
+            } else {
+                current + op
+            }
+            updatePreview(state.copy(expression = next, justEvaluated = false, errorMessage = null))
+        }
+    }
+
+    fun onCalculatorDecimal() {
+        _calculatorState.update { state ->
+            val base = if (state.justEvaluated) "0" else state.expression
+            val lastNumberSegment = base.takeLastWhile { it.isDigit() || it == '.' }
+            if (lastNumberSegment.contains('.')) {
+                return@update state
+            }
+            val prefix = if (base.isEmpty() || base.last() in setOf('+', '-', '×', '÷', '(')) "0." else "."
+            updatePreview(state.copy(expression = base + prefix, justEvaluated = false, errorMessage = null))
+        }
+    }
+
+    fun onCalculatorPercent() {
+        _calculatorState.update { state ->
+            val current = state.expression
+            if (current.isEmpty() || current.last() in setOf('+', '-', '×', '÷', '(')) {
+                return@update state
+            }
+            updatePreview(state.copy(expression = "$current%", justEvaluated = false, errorMessage = null))
+        }
+    }
+
+    fun onCalculatorParenthesis() {
+        _calculatorState.update { state ->
+            val base = if (state.justEvaluated) "" else state.expression
+            val openCount = base.count { it == '(' }
+            val closeCount = base.count { it == ')' }
+            val lastChar = base.lastOrNull()
+            val nextChar = if (
+                openCount > closeCount &&
+                lastChar != null &&
+                (lastChar.isDigit() || lastChar == ')' || lastChar == '%')
+            ) {
+                ")"
+            } else if (lastChar != null && (lastChar.isDigit() || lastChar == ')' || lastChar == '%')) {
+                "×("
+            } else {
+                "("
+            }
+            updatePreview(state.copy(expression = base + nextChar, justEvaluated = false, errorMessage = null))
+        }
+    }
+
+    fun onCalculatorToggleSign() {
+        _calculatorState.update { state ->
+            val current = state.expression
+            if (current.isEmpty()) {
+                return@update state.copy(expression = "-")
+            }
+            val next = if (current.startsWith("-(") && current.endsWith(")")) {
+                current.drop(2).dropLast(1)
+            } else if (current.all { it.isDigit() || it == '.' }) {
+                "-$current"
+            } else if (current.startsWith("-") && current.drop(1).all { it.isDigit() || it == '.' }) {
+                current.drop(1)
+            } else {
+                "-($current)"
+            }
+            updatePreview(state.copy(expression = next, justEvaluated = false, errorMessage = null))
+        }
+    }
+
+    fun onCalculatorBackspace() {
+        _calculatorState.update { state ->
+            if (state.justEvaluated) {
+                return@update state.copy(expression = "", previewResult = "", justEvaluated = false, errorMessage = null)
+            }
+            val next = if (state.expression.isNotEmpty()) state.expression.dropLast(1) else ""
+            updatePreview(state.copy(expression = next, errorMessage = null))
+        }
+    }
+
+    fun onCalculatorClear() {
+        _calculatorState.update { state ->
+            state.copy(
+                expression = "",
+                previewResult = "",
+                lastEvaluatedExpression = "",
+                justEvaluated = false,
+                errorMessage = null,
+                pinSetupStage = PinSetupStage.NONE,
+                pendingPinCandidate = null,
+                inlineNotice = null
+            )
+        }
+    }
+
+    fun onEqualsLongClick() {
+        if (!securityState.value.isPinConfigured) {
+            _calculatorState.update { state ->
+                state.copy(
+                    expression = "",
+                    previewResult = "",
+                    justEvaluated = false,
+                    errorMessage = null,
+                    pinSetupStage = PinSetupStage.ENTER_NEW_PIN,
+                    pendingPinCandidate = null,
+                    inlineNotice = "Escribe tu PIN (4–8 dígitos) y pulsa ="
+                )
+            }
+        }
+    }
+
+    fun onHistoryItemSelected(item: CalculationHistoryItem) {
+        _calculatorState.update { state ->
+            updatePreview(
+                state.copy(
+                    expression = item.result,
+                    lastEvaluatedExpression = item.expression,
+                    justEvaluated = false,
+                    errorMessage = null
+                )
+            )
+        }
+    }
+
+    fun clearHistory() {
+        _calculatorState.update { it.copy(history = emptyList()) }
+    }
+
+    fun onCalculatorEquals() {
+        val currentState = _calculatorState.value
+        val currentExpr = currentState.expression.trim()
+        if (currentExpr.isEmpty()) return
+
+        viewModelScope.launch {
+            val sec = securityState.value
+
+            // Inline first-time PIN setup directly inside the calculator keypad
+            if (!sec.isPinConfigured) {
+                if (currentState.pinSetupStage == PinSetupStage.CONFIRM_PIN) {
+                    if (currentExpr == currentState.pendingPinCandidate) {
+                        preferencesRepository.saveNewPin(currentExpr)
+                        _calculatorState.update {
+                            it.copy(
+                                expression = "",
+                                previewResult = "",
+                                lastEvaluatedExpression = "",
+                                justEvaluated = false,
+                                errorMessage = null,
+                                pinSetupStage = PinSetupStage.NONE,
+                                pendingPinCandidate = null,
+                                inlineNotice = null
+                            )
+                        }
+                        _isVaultUnlocked.value = true
+                        refreshInstalledApps()
+                        _events.emit(UiEvent.UnlockVault)
+                        _events.emit(UiEvent.ShowMessage("PIN configurado. La próxima vez escribe tu PIN en la calculadora y pulsa =."))
+                    } else {
+                        _calculatorState.update {
+                            it.copy(
+                                expression = "",
+                                previewResult = "",
+                                justEvaluated = false,
+                                errorMessage = null,
+                                pinSetupStage = PinSetupStage.NONE,
+                                pendingPinCandidate = null,
+                                inlineNotice = "Los PIN no coinciden · Inténtalo de nuevo"
+                            )
+                        }
+                    }
+                    return@launch
+                }
+
+                if (currentState.pinSetupStage == PinSetupStage.ENTER_NEW_PIN || PinSecurityHelper.isValidPinFormat(currentExpr)) {
+                    if (!PinSecurityHelper.isValidPinFormat(currentExpr)) {
+                        _calculatorState.update {
+                            it.copy(inlineNotice = "El PIN debe tener entre 4 y 8 dígitos")
+                        }
+                        return@launch
+                    }
+                    _calculatorState.update {
+                        it.copy(
+                            expression = "",
+                            previewResult = "",
+                            lastEvaluatedExpression = "",
+                            justEvaluated = false,
+                            errorMessage = null,
+                            pinSetupStage = PinSetupStage.CONFIRM_PIN,
+                            pendingPinCandidate = currentExpr,
+                            inlineNotice = "Confirma el PIN en la calculadora y pulsa ="
+                        )
+                    }
+                    return@launch
+                }
+            }
+
+            // Check PIN unlock when PIN is already configured
+            if (sec.isPinConfigured && PinSecurityHelper.isValidPinFormat(currentExpr)) {
+                val unlocked = preferencesRepository.verifyPin(currentExpr)
+                if (unlocked) {
+                    _calculatorState.update {
+                        it.copy(
+                            expression = "",
+                            previewResult = "",
+                            lastEvaluatedExpression = "",
+                            justEvaluated = false,
+                            errorMessage = null,
+                            inlineNotice = null
+                        )
+                    }
+                    _isVaultUnlocked.value = true
+                    refreshInstalledApps()
+                    _events.emit(UiEvent.UnlockVault)
+                    return@launch
+                }
+            }
+
+            // Standard calculation evaluation
+            val evalResult = CalculatorEngine.evaluate(currentExpr)
+            evalResult.fold(
+                onSuccess = { formatted ->
+                    _calculatorState.update { state ->
+                        val newHistory = if (currentExpr != formatted) {
+                            (listOf(CalculationHistoryItem(currentExpr, formatted)) + state.history).take(25)
+                        } else {
+                            state.history
+                        }
+                        state.copy(
+                            expression = formatted,
+                            previewResult = "",
+                            lastEvaluatedExpression = currentExpr,
+                            justEvaluated = true,
+                            errorMessage = null,
+                            history = newHistory
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _calculatorState.update { state ->
+                        state.copy(
+                            errorMessage = error.message ?: "Error de cálculo",
+                            previewResult = ""
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    private fun updatePreview(state: CalculatorUiState): CalculatorUiState {
+        val expr = state.expression
+        if (expr.isBlank() || expr.all { it.isDigit() || it == '.' }) {
+            return state.copy(previewResult = "")
+        }
+        val eval = CalculatorEngine.evaluate(expr)
+        val preview = eval.getOrNull()?.takeIf { it != expr } ?: ""
+        return state.copy(previewResult = preview)
+    }
+
+    // endregion
+
+    // region PIN & Security Management
+
+    fun setupInitialPin(pin: String, backupPassword: String?, onResult: (Boolean, String?) -> Unit) {
+        if (!PinSecurityHelper.isValidPinFormat(pin)) {
+            onResult(false, "El PIN debe tener entre 4 y 8 dígitos numéricos.")
+            return
+        }
+        if (!backupPassword.isNullOrBlank() && !PinSecurityHelper.isValidBackupPassword(backupPassword)) {
+            onResult(false, "La contraseña de respaldo debe tener al menos 4 caracteres.")
+            return
+        }
+
+        viewModelScope.launch {
+            preferencesRepository.saveNewPin(pin)
+            if (!backupPassword.isNullOrBlank()) {
+                preferencesRepository.saveBackupPassword(backupPassword)
+            }
+            onResult(true, null)
+            _events.emit(UiEvent.ShowMessage("PIN privado guardado localmente. Escribe tu PIN y pulsa = para abrir el Espacio Privado."))
+        }
+    }
+
+    fun dismissIntroWithoutPin() {
+        viewModelScope.launch {
+            preferencesRepository.markIntroSeen()
+        }
+    }
+
+    fun changePin(currentPin: String, newPin: String, confirmPin: String, onResult: (Boolean, String) -> Unit) {
+        if (newPin != confirmPin) {
+            onResult(false, "Los nuevos PIN no coinciden.")
+            return
+        }
+        if (!PinSecurityHelper.isValidPinFormat(newPin)) {
+            onResult(false, "El nuevo PIN debe tener entre 4 y 8 dígitos.")
+            return
+        }
+
+        viewModelScope.launch {
+            val valid = preferencesRepository.verifyPin(currentPin)
+            if (!valid) {
+                onResult(false, "El PIN actual es incorrecto.")
+                return@launch
+            }
+            preferencesRepository.saveNewPin(newPin)
+            onResult(true, "PIN actualizado correctamente.")
+        }
+    }
+
+    fun updateBackupPassword(newPassword: String, confirmPassword: String, onResult: (Boolean, String) -> Unit) {
+        if (newPassword != confirmPassword) {
+            onResult(false, "Las contraseñas no coinciden.")
+            return
+        }
+        if (!PinSecurityHelper.isValidBackupPassword(newPassword)) {
+            onResult(false, "La contraseña debe tener al menos 4 caracteres.")
+            return
+        }
+
+        viewModelScope.launch {
+            preferencesRepository.saveBackupPassword(newPassword)
+            onResult(true, "Contraseña de protección guardada localmente.")
+        }
+    }
+
+    fun recoverPinWithBackupPassword(backupPassword: String, newPin: String, onResult: (Boolean, String) -> Unit) {
+        if (!PinSecurityHelper.isValidPinFormat(newPin)) {
+            onResult(false, "El nuevo PIN debe tener entre 4 y 8 dígitos.")
+            return
+        }
+        viewModelScope.launch {
+            val valid = preferencesRepository.verifyBackupPassword(backupPassword)
+            if (!valid) {
+                onResult(false, "Contraseña de respaldo incorrecta.")
+                return@launch
+            }
+            preferencesRepository.saveNewPin(newPin)
+            onResult(true, "PIN restablecido correctamente. Ya puedes usarlo con =.")
+        }
+    }
+
+    fun setAutoLockOnBackground(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAutoLockOnBackground(enabled)
+        }
+    }
+
+    fun lockVault(emitNavigation: Boolean = true) {
+        if (!_isVaultUnlocked.value) return
+        _isVaultUnlocked.value = false
+        _vaultSearchQuery.value = ""
+        if (emitNavigation) {
+            viewModelScope.launch {
+                _events.emit(UiEvent.LockToCalculator)
+            }
+        }
+    }
+
+    fun onAppWentToBackground() {
+        if (securityState.value.autoLockOnBackground && _isVaultUnlocked.value) {
+            lockVault(emitNavigation = true)
+        }
+    }
+
+    // endregion
+
+    // region Vault & Installed Apps Management
+
+    fun refreshInstalledApps() {
+        viewModelScope.launch {
+            _isLoadingInstalled.value = true
+            val apps = installedAppsRepository.loadCompatibleInstalledApps()
+            _installedApps.value = apps
+            _isLoadingInstalled.value = false
+        }
+    }
+
+    fun ensureAppIconLoaded(packageName: String) {
+        if (_appIcons.value.containsKey(packageName)) return
+        viewModelScope.launch {
+            val icon = installedAppsRepository.loadAppIcon(packageName)
+            if (icon != null) {
+                _appIcons.update { current -> current + (packageName to icon) }
+            }
+        }
+    }
+
+    fun updateVaultSearchQuery(query: String) {
+        _vaultSearchQuery.value = query
+    }
+
+    fun updatePickerSearchQuery(query: String) {
+        _pickerSearchQuery.value = query
+    }
+
+    fun setShowSystemAppsInPicker(show: Boolean) {
+        _showSystemApps.value = show
+    }
+
+    fun importAppToVault(appInfo: InstalledAppInfo) {
+        viewModelScope.launch {
+            vaultRepository.importApp(
+                VaultAppEntity(
+                    packageName = appInfo.packageName,
+                    appName = appInfo.label,
+                    categoryLabel = appInfo.categoryLabel
+                )
+            )
+            ensureAppIconLoaded(appInfo.packageName)
+            _events.emit(UiEvent.ShowMessage("${appInfo.label} añadida al Espacio Privado (la app original permanece intacta)."))
+        }
+    }
+
+    fun removeAppFromVault(packageName: String, appName: String) {
+        viewModelScope.launch {
+            vaultRepository.removeApp(packageName)
+            _events.emit(UiEvent.ShowMessage("$appName quitada del Espacio Privado. No se ha eliminado del dispositivo."))
+        }
+    }
+
+    fun togglePinVaultApp(app: VaultAppEntity) {
+        viewModelScope.launch {
+            vaultRepository.setPinned(app.packageName, !app.isPinned)
+        }
+    }
+
+    fun launchVaultApp(app: VaultAppEntity) {
+        viewModelScope.launch {
+            val launched = installedAppsRepository.launchApp(app.packageName)
+            if (launched) {
+                vaultRepository.recordLaunch(app.packageName)
+            } else {
+                _events.emit(UiEvent.ShowMessage("No se pudo abrir ${app.appName}. Verifica que siga instalada en el sistema."))
+            }
+        }
+    }
+
+    fun openAppSystemDetails(packageName: String) {
+        val opened = installedAppsRepository.openAppSystemDetails(packageName)
+        if (!opened) {
+            viewModelScope.launch {
+                _events.emit(UiEvent.ShowMessage("No se pudo abrir la pantalla de información del sistema."))
+            }
+        }
+    }
+
+    fun isAppInstalled(packageName: String): Boolean =
+        installedAppsRepository.isAppStillInstalled(packageName)
+
+    // endregion
+}

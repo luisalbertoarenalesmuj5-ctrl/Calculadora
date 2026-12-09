@@ -1,0 +1,6 @@
+{
+  "name": "Calculator Vault Pro",
+  "description": "Calculadora funcional estilo Ultra Pro con espacio privado protegido por PIN para organizar y abrir aplicaciones compatibles en Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

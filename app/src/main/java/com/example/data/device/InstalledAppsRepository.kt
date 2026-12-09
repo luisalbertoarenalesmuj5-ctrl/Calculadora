@@ -1,0 +1,171 @@
+package com.example.data.device
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+
+data class InstalledAppInfo(
+    val packageName: String,
+    val label: String,
+    val versionName: String,
+    val categoryLabel: String,
+    val isSystemApp: Boolean,
+    val isLaunchable: Boolean
+)
+
+class InstalledAppsRepository(private val context: Context) {
+
+    private val iconCache = ConcurrentHashMap<String, ImageBitmap>()
+
+    suspend fun loadCompatibleInstalledApps(): List<InstalledAppInfo> = withContext(Dispatchers.IO) {
+        val pm = context.packageManager
+        val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+
+        val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(
+                mainIntent,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong())
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(mainIntent, 0)
+        }
+
+        val seenPackages = HashSet<String>()
+        val result = ArrayList<InstalledAppInfo>(resolved.size)
+
+        for (resolveInfo in resolved) {
+            val activityInfo = resolveInfo.activityInfo ?: continue
+            val pkgName = activityInfo.packageName ?: continue
+            if (pkgName == context.packageName || !seenPackages.add(pkgName)) continue
+
+            val appInfo = activityInfo.applicationInfo
+            val label = resolveInfo.loadLabel(pm)?.toString()?.trim().takeUnless { it.isNullOrBlank() }
+                ?: pkgName
+
+            val pkgInfo = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(pkgName, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(pkgName, 0)
+                }
+            } catch (_: Exception) {
+                null
+            }
+
+            val versionName = pkgInfo?.versionName ?: "1.0"
+            val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
+                (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+            val launchable = pm.getLaunchIntentForPackage(pkgName) != null
+
+            result.add(
+                InstalledAppInfo(
+                    packageName = pkgName,
+                    label = label,
+                    versionName = versionName,
+                    categoryLabel = resolveCategoryLabel(appInfo),
+                    isSystemApp = isSystem,
+                    isLaunchable = launchable
+                )
+            )
+        }
+
+        result.sortedWith(
+            compareBy<InstalledAppInfo> { it.isSystemApp }
+                .thenBy { it.label.lowercase() }
+        )
+    }
+
+    suspend fun loadAppIcon(packageName: String): ImageBitmap? = withContext(Dispatchers.IO) {
+        iconCache[packageName]?.let { return@withContext it }
+        try {
+            val drawable = context.packageManager.getApplicationIcon(packageName)
+            val bitmap = drawableToBitmap(drawable, sizePx = 128)
+            val imageBitmap = bitmap.asImageBitmap()
+            iconCache[packageName] = imageBitmap
+            imageBitmap
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun isAppStillInstalled(packageName: String): Boolean {
+        return try {
+            context.packageManager.getLaunchIntentForPackage(packageName) != null
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun launchApp(packageName: String): Boolean {
+        return try {
+            val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return false
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun openAppSystemDetails(packageName: String): Boolean {
+        return try {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun resolveCategoryLabel(appInfo: ApplicationInfo): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return when (appInfo.category) {
+                ApplicationInfo.CATEGORY_SOCIAL -> "Social"
+                ApplicationInfo.CATEGORY_PRODUCTIVITY -> "Productividad"
+                ApplicationInfo.CATEGORY_GAME -> "Juegos"
+                ApplicationInfo.CATEGORY_IMAGE -> "Fotografía"
+                ApplicationInfo.CATEGORY_VIDEO -> "Video"
+                ApplicationInfo.CATEGORY_AUDIO -> "Audio"
+                ApplicationInfo.CATEGORY_NEWS -> "Noticias"
+                ApplicationInfo.CATEGORY_MAPS -> "Mapas"
+                else -> "General"
+            }
+        }
+        return "General"
+    }
+
+    private fun drawableToBitmap(drawable: Drawable, sizePx: Int): Bitmap {
+        if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            return Bitmap.createScaledBitmap(drawable.bitmap, sizePx, sizePx, true)
+        }
+        val width = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else sizePx
+        val height = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else sizePx
+        val safeW = width.coerceIn(64, sizePx)
+        val safeH = height.coerceIn(64, sizePx)
+        val bitmap = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        drawable.draw(canvas)
+        return bitmap
+    }
+}

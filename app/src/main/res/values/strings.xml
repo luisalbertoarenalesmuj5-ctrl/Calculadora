@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Calculator Vault Pro</string>
+    <string name="cd_vault_banner">Banner de seguridad del espacio privado</string>
+    <string name="cd_backspace">Borrar último dígito</string>
+    <string name="cd_history">Historial de cálculos</string>
+    <string name="cd_lock_vault">Bloquear y volver a la calculadora</string>
+    <string name="cd_import_apps">Importar aplicaciones compatibles</string>
+    <string name="cd_search_apps">Buscar aplicaciones</string>
+    <string name="cd_clear_search">Limpiar búsqueda</string>
+    <string name="cd_app_icon">Icono de aplicación</string>
+    <string name="cd_open_app">Abrir aplicación</string>
+    <string name="cd_remove_from_vault">Quitar del espacio privado</string>
+    <string name="cd_pin_app">Fijar aplicación</string>
+    <string name="cd_system_app_info">Información del sistema de la aplicación</string>
+    <string name="cd_setup_pin">Configurar acceso privado</string>
+</resources>
