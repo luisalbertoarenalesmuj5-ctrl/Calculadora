@@ -14,4 +14,8 @@
     <string name="cd_pin_app">Fijar aplicación</string>
     <string name="cd_system_app_info">Información del sistema de la aplicación</string>
     <string name="private_launcher_label">Calculadora Inicio</string>
+    <string name="cd_cloud_vault">Base de datos segura en la nube</string>
+    <string name="cd_sync_cloud_vault">Respaldar apps ocultas en la base segura</string>
+    <string name="cd_restore_cloud_vault">Restaurar apps desde la base segura</string>
+    <string name="cd_sign_out_cloud">Cerrar sesión de respaldo</string>
 </resources>

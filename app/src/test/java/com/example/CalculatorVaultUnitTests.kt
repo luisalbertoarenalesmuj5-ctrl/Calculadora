@@ -47,4 +47,25 @@ class CalculatorVaultUnitTests {
             names.any { it.contains("samsung", ignoreCase = true) }
         )
     }
+
+    @Test
+    fun cloudHiddenAppSanitizesDocumentIdsAndFallsBackSafely() {
+        val docId = com.example.data.cloud.toSafeFirestoreDocId("com.whatsapp")
+        assertEquals("com_whatsapp", docId)
+        assertTrue(docId.matches(Regex("^[a-zA-Z0-9_\\-]+$")))
+
+        val longPkg = "com.example." + "verylongsegment.".repeat(12) + "app"
+        val longDocId = com.example.data.cloud.toSafeFirestoreDocId(longPkg)
+        assertTrue(longDocId.length <= 128)
+        assertTrue(longDocId.matches(Regex("^[a-zA-Z0-9_\\-]+$")))
+
+        assertEquals(
+            com.example.data.cloud.HideProtectionMode.PRIVATE_LAUNCHER,
+            com.example.data.cloud.HideProtectionMode.fromWireValue("PRIVATE_LAUNCHER")
+        )
+        assertEquals(
+            com.example.data.cloud.HideProtectionMode.VAULT_ONLY,
+            com.example.data.cloud.HideProtectionMode.fromWireValue("UNKNOWN_FUTURE_MODE")
+        )
+    }
 }

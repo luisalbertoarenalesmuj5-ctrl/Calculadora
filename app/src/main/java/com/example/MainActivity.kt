@@ -223,7 +223,17 @@ fun CalculatorVaultApp(
                     onSetBlockScreenshotsInVault = viewModel::setBlockScreenshotsInVault,
                     onSetPrivateLauncherEnabled = viewModel::setPrivateLauncherEnabled,
                     onOpenHomeLauncherSettings = viewModel::openHomeLauncherSettings,
-                    onRefreshVisibility = viewModel::refreshVaultAppsVisibility
+                    onRefreshVisibility = viewModel::refreshVaultAppsVisibility,
+                    isAppInstalled = viewModel::isAppInstalled,
+                    onShowMessage = { msg ->
+                        coroutineScope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar(
+                                message = msg,
+                                duration = SnackbarDuration.Short
+                            )
+                        }
+                    }
                 )
             }
         }

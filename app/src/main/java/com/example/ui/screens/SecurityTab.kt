@@ -458,12 +458,12 @@ fun SecurityTab(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Compromiso de Privacidad Cero",
+                        text = "Privacidad y Base Segura",
                         style = MaterialTheme.typography.titleMedium,
                         color = EmeraldSafe
                     )
                     Text(
-                        text = "Calculator Vault Pro funciona 100% sin conexión. No recopila información personal, cuentas, historiales ni contraseñas.",
+                        text = "Tu PIN se cifra localmente en el teléfono. Si activas el respaldo en la pestaña Base, solo tu cuenta de Google puede guardar y restaurar tus registros de apps ocultas.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )

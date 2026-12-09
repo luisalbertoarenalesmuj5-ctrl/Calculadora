@@ -109,7 +109,13 @@ class ExampleRobolectricTest {
     composeTestRule.onNode(hasTestTag("lock_vault_button")).assertExists()
     composeTestRule.onNode(hasTestTag("private_hiding_mode_card")).assertExists()
 
-    // 3. Switch to Compatibility & Security tabs inside Vault
+    // 3. Switch to Base Segura, Compatibility & Security tabs inside Vault
+    composeTestRule.onNode(hasTestTag("tab_cloud_base")).performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNode(hasTestTag("cloud_vault_auth_list"))
+      .performScrollToNode(hasTestTag("cloud_google_signin_button"))
+    composeTestRule.onNode(hasTestTag("cloud_google_signin_button")).assertExists()
+
     composeTestRule.onNode(hasTestTag("tab_compatibility")).performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNode(hasTestTag("device_compatibility_card")).assertExists()

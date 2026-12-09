@@ -1,0 +1,74 @@
+{
+  "entities": {
+    "HiddenAppRecord": {
+      "title": "HiddenAppRecord",
+      "description": "Protected metadata of an installed application stored in the user's private cloud vault database.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the vault owner."
+        },
+        "packageName": {
+          "type": "string",
+          "description": "Android application package identifier (e.g., com.example.app)."
+        },
+        "appName": {
+          "type": "string",
+          "description": "Display label of the protected application."
+        },
+        "categoryLabel": {
+          "type": "string",
+          "description": "Application category label."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the app is pinned at the top of the private space."
+        },
+        "hideMode": {
+          "type": "string",
+          "description": "Active hiding strategy for this application.",
+          "enum": ["PRIVATE_LAUNCHER", "OEM_NATIVE", "VAULT_ONLY"]
+        },
+        "deviceBrand": {
+          "type": "string",
+          "description": "Manufacturer or brand label from which this app record was protected."
+        },
+        "launchCount": {
+          "type": "integer",
+          "description": "Total number of times the app was launched from the vault."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() when updated."
+        }
+      },
+      "required": [
+        "userId",
+        "packageName",
+        "appName",
+        "categoryLabel",
+        "pinned",
+        "hideMode",
+        "deviceBrand",
+        "launchCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/hidden_apps/{appDocId}": {
+      "schema": {
+        "$ref": "#/entities/HiddenAppRecord"
+      },
+      "description": "Per-user private cloud database storing protected hidden app records."
+    }
+  }
+}

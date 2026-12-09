@@ -37,11 +37,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Launch
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -152,7 +154,9 @@ fun VaultScreen(
     onSetBlockScreenshotsInVault: (Boolean) -> Unit,
     onSetPrivateLauncherEnabled: (Boolean) -> Unit,
     onOpenHomeLauncherSettings: () -> Unit,
-    onRefreshVisibility: () -> Unit
+    onRefreshVisibility: () -> Unit,
+    isAppInstalled: (String) -> Boolean = { true },
+    onShowMessage: (String) -> Unit = {}
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showAppPicker by rememberSaveable { mutableStateOf(false) }
@@ -271,7 +275,15 @@ fun VaultScreen(
                                 onRefreshVisibility = onRefreshVisibility,
                                 onEnsureIconLoaded = onEnsureIconLoaded
                             )
-                            1 -> CompatibilityTab(
+                            1 -> CloudVaultTab(
+                                localApps = uiState.vaultedApps,
+                                privateLauncherStatus = uiState.privateLauncherStatus,
+                                deviceProfile = uiState.deviceProfile,
+                                isAppInstalled = isAppInstalled,
+                                onShowMessage = onShowMessage,
+                                onRefreshVisibility = onRefreshVisibility
+                            )
+                            2 -> CompatibilityTab(
                                 deviceProfile = uiState.deviceProfile,
                                 oemCatalog = uiState.oemCatalog
                             )
@@ -438,20 +450,33 @@ private fun androidx.compose.foundation.layout.RowScope.VaultBottomBarItems(
         onClick = { onSelectTab(1) },
         icon = {
             Icon(
-                Icons.Outlined.PhoneAndroid,
-                contentDescription = "Compatibilidad"
+                if (selectedTab == 1) Icons.Filled.CloudDone else Icons.Outlined.CloudDone,
+                contentDescription = "Base Segura"
             )
         },
-        label = { Text("Compatibilidad") },
+        label = { Text("Base") },
         colors = navColors,
-        modifier = Modifier.testTag("tab_compatibility")
+        modifier = Modifier.testTag("tab_cloud_base")
     )
     NavigationBarItem(
         selected = selectedTab == 2,
         onClick = { onSelectTab(2) },
         icon = {
             Icon(
-                if (selectedTab == 2) Icons.Filled.Security else Icons.Outlined.Security,
+                Icons.Outlined.PhoneAndroid,
+                contentDescription = "Compatibilidad"
+            )
+        },
+        label = { Text("Marcas") },
+        colors = navColors,
+        modifier = Modifier.testTag("tab_compatibility")
+    )
+    NavigationBarItem(
+        selected = selectedTab == 3,
+        onClick = { onSelectTab(3) },
+        icon = {
+            Icon(
+                if (selectedTab == 3) Icons.Filled.Security else Icons.Outlined.Security,
                 contentDescription = "Seguridad"
             )
         },
@@ -483,14 +508,21 @@ private fun VaultRailItems(
     NavigationRailItem(
         selected = selectedTab == 1,
         onClick = { onSelectTab(1) },
-        icon = { Icon(Icons.Outlined.PhoneAndroid, contentDescription = "Compatibilidad") },
-        label = { Text("Marcas") },
+        icon = { Icon(if (selectedTab == 1) Icons.Filled.CloudDone else Icons.Outlined.CloudDone, contentDescription = "Base Segura") },
+        label = { Text("Base") },
         colors = railColors
     )
     NavigationRailItem(
         selected = selectedTab == 2,
         onClick = { onSelectTab(2) },
-        icon = { Icon(if (selectedTab == 2) Icons.Filled.Security else Icons.Outlined.Security, contentDescription = "Seguridad") },
+        icon = { Icon(Icons.Outlined.PhoneAndroid, contentDescription = "Compatibilidad") },
+        label = { Text("Marcas") },
+        colors = railColors
+    )
+    NavigationRailItem(
+        selected = selectedTab == 3,
+        onClick = { onSelectTab(3) },
+        icon = { Icon(if (selectedTab == 3) Icons.Filled.Security else Icons.Outlined.Security, contentDescription = "Seguridad") },
         label = { Text("Seguridad") },
         colors = railColors
     )
