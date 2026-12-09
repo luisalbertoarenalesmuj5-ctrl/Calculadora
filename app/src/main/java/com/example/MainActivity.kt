@@ -79,6 +79,7 @@ fun CalculatorVaultApp(
 
     val calcState by viewModel.calculatorState.collectAsStateWithLifecycle()
     val securityState by viewModel.securityState.collectAsStateWithLifecycle()
+    val customizationState by viewModel.customizationState.collectAsStateWithLifecycle()
     val vaultUiState by viewModel.vaultUiState.collectAsStateWithLifecycle()
     val isUnlocked by viewModel.isVaultUnlocked.collectAsStateWithLifecycle()
     val view = LocalView.current
@@ -204,6 +205,7 @@ fun CalculatorVaultApp(
                 VaultScreen(
                     uiState = vaultUiState,
                     securityState = securityState,
+                    customizationState = customizationState,
                     snackbarHostState = snackbarHostState,
                     onLockClick = { viewModel.lockVault(emitNavigation = true) },
                     onVaultSearchChange = viewModel::updateVaultSearchQuery,
@@ -224,6 +226,25 @@ fun CalculatorVaultApp(
                     onSetPrivateLauncherEnabled = viewModel::setPrivateLauncherEnabled,
                     onOpenHomeLauncherSettings = viewModel::openHomeLauncherSettings,
                     onRefreshVisibility = viewModel::refreshVaultAppsVisibility,
+                    onSelectFolder = viewModel::selectFolder,
+                    onCreateFolder = viewModel::createFolder,
+                    onRenameFolder = viewModel::renameFolder,
+                    onDeleteFolder = viewModel::deleteFolder,
+                    onAssignAppToFolder = viewModel::assignAppToFolder,
+                    onToggleReorderMode = viewModel::toggleReorderMode,
+                    onMoveApp = viewModel::moveVaultApp,
+                    onPickGalleryWallpaper = viewModel::setGalleryWallpaper,
+                    onClearGalleryWallpaper = viewModel::clearGalleryWallpaper,
+                    onSelectPresetBackground = viewModel::selectPresetBackground,
+                    onSelectAccentColor = viewModel::setDrawerAccentColor,
+                    onSelectClockColor = viewModel::setDrawerClockColor,
+                    onSelectSurfaceTint = viewModel::setDrawerSurfaceTint,
+                    onSelectIconSize = viewModel::setIconSize,
+                    onSelectIconShape = viewModel::setIconShape,
+                    onSelectClockStyle = viewModel::setClockStyle,
+                    onSaveCustomTheme = viewModel::saveCustomTheme,
+                    onApplyCustomTheme = viewModel::applyCustomTheme,
+                    onDeleteCustomTheme = viewModel::deleteCustomTheme,
                     isAppInstalled = viewModel::isAppInstalled,
                     onShowMessage = { msg ->
                         coroutineScope.launch {

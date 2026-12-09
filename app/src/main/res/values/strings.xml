@@ -18,4 +18,8 @@
     <string name="cd_sync_cloud_vault">Respaldar apps ocultas en la base segura</string>
     <string name="cd_restore_cloud_vault">Restaurar apps desde la base segura</string>
     <string name="cd_sign_out_cloud">Cerrar sesión de respaldo</string>
+    <string name="cd_drawer_home">Inicio privado y modo lanzador</string>
+    <string name="cd_drawer_customize">Personalizar espacio privado</string>
+    <string name="cd_create_folder">Crear nueva carpeta</string>
+    <string name="cd_toggle_reorder">Ordenar aplicaciones</string>
 </resources>

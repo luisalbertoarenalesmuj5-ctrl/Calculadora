@@ -11,5 +11,7 @@ data class VaultAppEntity(
     val addedAt: Long = System.currentTimeMillis(),
     val launchCount: Int = 0,
     val lastLaunchedAt: Long? = null,
-    val isPinned: Boolean = false
+    val isPinned: Boolean = false,
+    val folderId: String? = null,
+    val sortOrder: Int = 0
 )

@@ -128,17 +128,20 @@ class PrivateVaultLaunchFlowTest {
                     .fetchSemanticsNodes().isNotEmpty()
             }
 
-            // 3. Imported secret app appears inside Private Space
+            // 3. Redesigned Private Space header & 3-column drawer display clock, date, home, customize, and app tile
+            composeRule.onNode(hasTestTag("drawer_digital_clock")).assertExists()
+            composeRule.onNode(hasTestTag("drawer_date_label")).assertExists()
+            composeRule.onNode(hasTestTag("drawer_home_button")).assertExists()
+            composeRule.onNode(hasTestTag("drawer_customize_button")).assertExists()
+            composeRule.onNode(hasTestTag("drawer_search_input")).assertExists()
+
             composeRule.onNode(hasTestTag("vault_apps_grid"))
                 .performScrollToNode(hasText("Mensajes Secretos"))
-            // Swipe up so the bottom of the card + "Abrir" clears the floating Import FAB
-            composeRule.onNode(hasTestTag("vault_apps_grid"))
-                .performTouchInput { swipeUp() }
             composeRule.waitForIdle()
             composeRule.onNode(hasText("Mensajes Secretos")).assertExists()
 
-            // 4. Tapping 'Abrir' launches the hidden app's Intent and increments launchCount
-            composeRule.onNode(hasText("Abrir")).performClick()
+            // 4. Tapping the app tile directly launches the hidden app's Intent and increments launchCount
+            composeRule.onNode(hasTestTag("vault_app_tile_com.demo.secret")).performClick()
             composeRule.waitUntil(timeoutMillis = 5000) {
                 shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>()).peekNextStartedActivity() != null
             }

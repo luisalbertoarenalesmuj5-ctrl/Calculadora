@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,14 +11,21 @@ import com.example.data.device.InstalledAppsRepository
 import com.example.data.device.OemCompatibilityAnalyzer
 import com.example.data.device.OemCompatibilityEntry
 import com.example.data.device.PrivateLauncherStatus
+import com.example.data.local.CustomThemePreset
+import com.example.data.local.DrawerClockStyle
+import com.example.data.local.DrawerIconShape
+import com.example.data.local.DrawerIconSize
 import com.example.data.local.VaultAppEntity
+import com.example.data.local.VaultCustomizationState
 import com.example.data.local.VaultDatabase
+import com.example.data.local.VaultFolderEntity
 import com.example.data.local.VaultPreferencesRepository
 import com.example.data.local.VaultRepository
 import com.example.data.local.VaultSecurityState
 import com.example.domain.CalculationHistoryItem
 import com.example.domain.CalculatorEngine
 import com.example.domain.PinSecurityHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -30,6 +38,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 enum class PinSetupStage {
     NONE,
@@ -51,6 +61,9 @@ data class CalculatorUiState(
 
 data class VaultUiState(
     val vaultedApps: List<VaultAppEntity> = emptyList(),
+    val folders: List<VaultFolderEntity> = emptyList(),
+    val selectedFolderId: String? = null,
+    val isReorderMode: Boolean = false,
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val isLoadingInstalledApps: Boolean = false,
     val showSystemAppsInPicker: Boolean = false,
@@ -72,7 +85,7 @@ sealed interface UiEvent {
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = VaultDatabase.getInstance(application)
-    private val vaultRepository = VaultRepository(database.vaultAppDao())
+    private val vaultRepository = VaultRepository(database.vaultAppDao(), database.vaultFolderDao())
     private val preferencesRepository = VaultPreferencesRepository(application)
     private val installedAppsRepository = InstalledAppsRepository(application)
 
@@ -86,6 +99,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = VaultSecurityState()
         )
 
+    val customizationState: StateFlow<VaultCustomizationState> = preferencesRepository.customizationState
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = VaultCustomizationState()
+        )
+
     private val _isVaultUnlocked = MutableStateFlow(false)
     val isVaultUnlocked: StateFlow<Boolean> = _isVaultUnlocked.asStateFlow()
 
@@ -95,12 +115,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _showSystemApps = MutableStateFlow(false)
     private val _vaultSearchQuery = MutableStateFlow("")
     private val _pickerSearchQuery = MutableStateFlow("")
+    private val _selectedFolderId = MutableStateFlow<String?>(null)
+    private val _isReorderMode = MutableStateFlow(false)
     private val _appIcons = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     private val _appVisibilityMap = MutableStateFlow<Map<String, InstalledAppsRepository.AppVisibilityStatus>>(emptyMap())
     private val _privateLauncherStatus = MutableStateFlow(installedAppsRepository.getPrivateLauncherStatus())
 
+    private val folderAndModeFlow = combine(
+        vaultRepository.vaultFolders,
+        _selectedFolderId,
+        _isReorderMode
+    ) { folders, selectedFolder, reorder ->
+        Triple(folders, selectedFolder, reorder)
+    }
+
     val vaultUiState: StateFlow<VaultUiState> = combine(
         vaultRepository.vaultApps,
+        folderAndModeFlow,
         _installedApps,
         _isLoadingInstalled,
         _showSystemApps,
@@ -113,19 +144,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         @Suppress("UNCHECKED_CAST")
         val vaulted = values[0] as List<VaultAppEntity>
         @Suppress("UNCHECKED_CAST")
-        val installed = values[1] as List<InstalledAppInfo>
-        val loading = values[2] as Boolean
-        val showSystem = values[3] as Boolean
-        val vaultQuery = values[4] as String
-        val pickerQuery = values[5] as String
+        val folderTuple = values[1] as Triple<List<VaultFolderEntity>, String?, Boolean>
         @Suppress("UNCHECKED_CAST")
-        val icons = values[6] as Map<String, ImageBitmap>
+        val installed = values[2] as List<InstalledAppInfo>
+        val loading = values[3] as Boolean
+        val showSystem = values[4] as Boolean
+        val vaultQuery = values[5] as String
+        val pickerQuery = values[6] as String
         @Suppress("UNCHECKED_CAST")
-        val visibilityMap = values[7] as Map<String, InstalledAppsRepository.AppVisibilityStatus>
-        val launcherStatus = values[8] as PrivateLauncherStatus
+        val icons = values[7] as Map<String, ImageBitmap>
+        @Suppress("UNCHECKED_CAST")
+        val visibilityMap = values[8] as Map<String, InstalledAppsRepository.AppVisibilityStatus>
+        val launcherStatus = values[9] as PrivateLauncherStatus
 
         VaultUiState(
             vaultedApps = vaulted,
+            folders = folderTuple.first,
+            selectedFolderId = folderTuple.second,
+            isReorderMode = folderTuple.third,
             installedApps = installed,
             isLoadingInstalledApps = loading,
             showSystemAppsInPicker = showSystem,
@@ -649,10 +685,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun importAppToVault(appInfo: InstalledAppInfo) {
         viewModelScope.launch {
+            val activeFolder = _selectedFolderId.value?.takeIf { it != FOLDER_FILTER_PINNED }
             val entity = VaultAppEntity(
                 packageName = appInfo.packageName,
                 appName = appInfo.label,
-                categoryLabel = appInfo.categoryLabel
+                categoryLabel = appInfo.categoryLabel,
+                folderId = activeFolder
             )
             vaultRepository.importApp(entity)
             ensureAppIconLoaded(appInfo.packageName)
@@ -664,7 +702,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val msg = if (launcherStatus.isDefaultHome) {
                 "${appInfo.label} oculta del Lanzador Privado y protegida con PIN."
             } else {
-                "${appInfo.label} añadida. Toca 'Ocultar icono del escritorio' para ocultarla."
+                "${appInfo.label} añadida al Espacio Privado."
             }
             _events.emit(UiEvent.ShowMessage(msg))
         }
@@ -705,6 +743,180 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun isAppInstalled(packageName: String): Boolean =
         installedAppsRepository.isAppStillInstalled(packageName)
+
+    // endregion
+
+    // region Folders & App Ordering
+
+    fun selectFolder(folderId: String?) {
+        _selectedFolderId.value = folderId
+    }
+
+    fun toggleReorderMode() {
+        _isReorderMode.update { !it }
+    }
+
+    fun setReorderMode(enabled: Boolean) {
+        _isReorderMode.value = enabled
+    }
+
+    fun createFolder(name: String, accentHex: String = "#38BDF8") {
+        viewModelScope.launch {
+            val created = vaultRepository.createFolder(name, accentHex)
+            if (created != null) {
+                _selectedFolderId.value = created.id
+                _events.emit(UiEvent.ShowMessage("Carpeta '${created.name}' creada."))
+            }
+        }
+    }
+
+    fun renameFolder(folderId: String, newName: String, accentHex: String) {
+        viewModelScope.launch {
+            vaultRepository.renameFolder(folderId, newName, accentHex)
+            _events.emit(UiEvent.ShowMessage("Carpeta actualizada."))
+        }
+    }
+
+    fun deleteFolder(folderId: String) {
+        viewModelScope.launch {
+            vaultRepository.deleteFolder(folderId)
+            if (_selectedFolderId.value == folderId) {
+                _selectedFolderId.value = null
+            }
+            _events.emit(UiEvent.ShowMessage("Carpeta eliminada. Las apps siguen protegidas en Todas."))
+        }
+    }
+
+    fun assignAppToFolder(packageName: String, folderId: String?) {
+        viewModelScope.launch {
+            vaultRepository.assignAppToFolder(packageName, folderId)
+            val msg = if (folderId == null) {
+                "App movida fuera de la carpeta."
+            } else {
+                val folderName = vaultUiState.value.folders.firstOrNull { it.id == folderId }?.name ?: "carpeta"
+                "App movida a '$folderName'."
+            }
+            _events.emit(UiEvent.ShowMessage(msg))
+        }
+    }
+
+    fun moveVaultApp(packageName: String, delta: Int) {
+        viewModelScope.launch {
+            vaultRepository.moveAppOrder(
+                packageName = packageName,
+                delta = delta,
+                visibleList = vaultUiState.value.vaultedApps
+            )
+        }
+    }
+
+    // endregion
+
+    // region Drawer Personalization & Custom Themes
+
+    fun setGalleryWallpaper(uri: Uri) {
+        viewModelScope.launch {
+            val appContext = getApplication<Application>()
+            val savedPath = withContext(Dispatchers.IO) {
+                runCatching {
+                    val destFile = File(appContext.filesDir, "vault_drawer_wallpaper.jpg")
+                    appContext.contentResolver.openInputStream(uri)?.use { input ->
+                        destFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    } ?: return@runCatching null
+                    destFile.absolutePath
+                }.getOrNull()
+            }
+
+            if (savedPath != null) {
+                preferencesRepository.setGalleryWallpaper(savedPath)
+                _events.emit(UiEvent.ShowMessage("Fondo de galería aplicado al Espacio Privado."))
+            } else {
+                _events.emit(UiEvent.ShowMessage("No se pudo cargar la imagen seleccionada."))
+            }
+        }
+    }
+
+    fun clearGalleryWallpaper() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    File(getApplication<Application>().filesDir, "vault_drawer_wallpaper.jpg").delete()
+                }
+            }
+            preferencesRepository.clearGalleryWallpaper()
+            _events.emit(UiEvent.ShowMessage("Fondo negro AMOLED restaurado."))
+        }
+    }
+
+    fun selectPresetBackground(presetId: String) {
+        viewModelScope.launch {
+            preferencesRepository.selectPresetBackground(presetId)
+        }
+    }
+
+    fun setDrawerAccentColor(hex: String) {
+        viewModelScope.launch {
+            preferencesRepository.setDrawerColors(accentColorHex = hex)
+        }
+    }
+
+    fun setDrawerClockColor(hex: String) {
+        viewModelScope.launch {
+            preferencesRepository.setDrawerColors(clockColorHex = hex)
+        }
+    }
+
+    fun setDrawerSurfaceTint(hex: String) {
+        viewModelScope.launch {
+            preferencesRepository.setDrawerColors(surfaceTintHex = hex)
+        }
+    }
+
+    fun setIconSize(option: DrawerIconSize) {
+        viewModelScope.launch {
+            preferencesRepository.setIconSize(option)
+        }
+    }
+
+    fun setIconShape(option: DrawerIconShape) {
+        viewModelScope.launch {
+            preferencesRepository.setIconShape(option)
+        }
+    }
+
+    fun setClockStyle(option: DrawerClockStyle) {
+        viewModelScope.launch {
+            preferencesRepository.setClockStyle(option)
+        }
+    }
+
+    fun saveCustomTheme(name: String) {
+        viewModelScope.launch {
+            val saved = preferencesRepository.saveCustomTheme(name, customizationState.value)
+            if (saved != null) {
+                _events.emit(UiEvent.ShowMessage("Tema '${saved.name}' guardado."))
+            }
+        }
+    }
+
+    fun applyCustomTheme(preset: CustomThemePreset) {
+        viewModelScope.launch {
+            preferencesRepository.applyCustomTheme(preset)
+            _events.emit(UiEvent.ShowMessage("Tema '${preset.name}' aplicado."))
+        }
+    }
+
+    fun deleteCustomTheme(themeId: String) {
+        viewModelScope.launch {
+            preferencesRepository.deleteCustomTheme(themeId)
+        }
+    }
+
+    companion object {
+        const val FOLDER_FILTER_PINNED = "__PINNED__"
+    }
 
     // endregion
 }
