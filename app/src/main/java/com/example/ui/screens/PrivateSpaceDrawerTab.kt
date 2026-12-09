@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -43,8 +45,8 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapVert
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -67,14 +69,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,6 +98,7 @@ import com.example.data.local.VaultFolderEntity
 import com.example.ui.MainViewModel
 import com.example.ui.VaultUiState
 import com.example.ui.theme.AmberNotice
+import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.EmeraldSafe
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
@@ -138,7 +147,7 @@ fun PrivateSpaceDrawerTab(
         VaultDrawerPalettes.parseHexColor(customization.clockColorHex, Color(0xFFF8FAFC))
     }
     val surfaceTint = remember(customization.surfaceTintHex) {
-        VaultDrawerPalettes.parseHexColor(customization.surfaceTintHex, Color(0xFF111624))
+        VaultDrawerPalettes.parseHexColor(customization.surfaceTintHex, Color(0xFF0B101D))
     }
 
     val galleryBitmap = remember(
@@ -182,10 +191,10 @@ fun PrivateSpaceDrawerTab(
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(nowMillis))
     }
     val dateText = remember(nowMillis) {
-        val raw = SimpleDateFormat("EEEE, d 'de' MMMM", esLocale).format(Date(nowMillis))
-        raw.replaceFirstChar { ch ->
-            if (ch.isLowerCase()) ch.titlecase(esLocale) else ch.toString()
-        }
+        SimpleDateFormat("EEE, d MMM", esLocale)
+            .format(Date(nowMillis))
+            .replace(".", "")
+            .lowercase(esLocale)
     }
 
     val columnCount = if (isWide) 5 else 3
@@ -195,7 +204,7 @@ fun PrivateSpaceDrawerTab(
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        // Wallpaper Layer: True AMOLED Black by default, Preset Gradient, or Gallery Photo
+        // 1. AMOLED / Preset / Gallery Wallpaper Layer
         when {
             galleryBitmap != null -> {
                 Image(
@@ -210,9 +219,9 @@ fun PrivateSpaceDrawerTab(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.Black.copy(alpha = 0.68f),
-                                    Color.Black.copy(alpha = 0.56f),
-                                    Color.Black.copy(alpha = 0.82f)
+                                    Color.Black.copy(alpha = 0.65f),
+                                    Color.Black.copy(alpha = 0.55f),
+                                    Color.Black.copy(alpha = 0.85f)
                                 )
                             )
                         )
@@ -226,7 +235,6 @@ fun PrivateSpaceDrawerTab(
                 )
             }
             else -> {
-                // True AMOLED Black (#000000)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -235,23 +243,30 @@ fun PrivateSpaceDrawerTab(
             }
         }
 
+        // Subtle glowing blue-violet light wave accent sweeping behind the clock on AMOLED / Preset modes
+        if (galleryBitmap == null) {
+            HeaderNeonWaveGlow(
+                accentColor = accentColor,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(250.dp)
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = 16.dp)
         ) {
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // 1. TOP MENU HEADER: Big Digital Clock + Date on Left | Home + Customize + Lock on Right
-            DrawerTopHeader(
-                timeText = timeText,
-                dateText = dateText,
-                clockStyle = customization.clockStyleOption,
-                clockColor = clockColor,
+            // 2. TOP BRAND & ACTION BAR (Shield Icon + "Calculator Vault Pro" | Home Pill + Customize Gear + Lock)
+            DrawerBrandTopBar(
                 accentColor = accentColor,
                 surfaceTint = surfaceTint,
                 launcherStatus = uiState.privateLauncherStatus,
+                vaultedCount = uiState.vaultedApps.size,
                 onHomeClick = {
                     if (uiState.privateLauncherStatus.isComponentEnabled) {
                         onOpenHomeLauncherSettings()
@@ -263,10 +278,22 @@ fun PrivateSpaceDrawerTab(
                 onLockClick = onLockClick
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // 2. SEARCH BAR WITH MAGNIFIER + QUICK TOOLBAR ACTIONS
-            DrawerSearchAndActionsRow(
+            // 3. LARGE DIGITAL CLOCK & DATE ON TOP-LEFT
+            DrawerClockAndDateBlock(
+                timeText = timeText,
+                dateText = dateText,
+                clockStyle = customization.clockStyleOption,
+                clockColor = clockColor,
+                accentColor = accentColor,
+                surfaceTint = surfaceTint
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // 4. SLEEK DARK PILL SEARCH BAR + COMPACT TOOLBAR ICONS
+            DrawerPillSearchBar(
                 searchQuery = uiState.vaultSearchQuery,
                 accentColor = accentColor,
                 surfaceTint = surfaceTint,
@@ -277,36 +304,20 @@ fun PrivateSpaceDrawerTab(
                 onOpenPicker = onOpenPicker
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // 3. COMPACT PRIVATE LAUNCHER STATUS STRIP (preserves private_hiding_mode_card without bloating layout)
-            CompactPrivateLauncherStrip(
-                launcherStatus = uiState.privateLauncherStatus,
-                vaultedCount = uiState.vaultedApps.size,
-                accentColor = accentColor,
-                surfaceTint = surfaceTint,
-                onActionClick = {
-                    if (uiState.privateLauncherStatus.isComponentEnabled) {
-                        onOpenHomeLauncherSettings()
-                    } else {
-                        onSetPrivateLauncherEnabled(true)
-                    }
-                }
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // 4. FOLDER CHIPS STRIP (Todas, Fijadas, Custom Folders, + Carpeta)
-            DrawerFolderStrip(
-                vaultedApps = uiState.vaultedApps,
-                folders = uiState.folders,
-                selectedFolderId = uiState.selectedFolderId,
-                accentColor = accentColor,
-                surfaceTint = surfaceTint,
-                onSelectFolder = onSelectFolder,
-                onEditFolder = onEditFolder,
-                onCreateFolder = onOpenCreateFolder
-            )
+            // Minimal Folder Filter Row (only shows compact pills cleanly when folders/pinned exist or user wants quick filter)
+            if (uiState.folders.isNotEmpty() || uiState.vaultedApps.any { it.isPinned }) {
+                Spacer(modifier = Modifier.height(10.dp))
+                DrawerFolderStrip(
+                    vaultedApps = uiState.vaultedApps,
+                    folders = uiState.folders,
+                    selectedFolderId = uiState.selectedFolderId,
+                    accentColor = accentColor,
+                    surfaceTint = surfaceTint,
+                    onSelectFolder = onSelectFolder,
+                    onEditFolder = onEditFolder,
+                    onCreateFolder = onOpenCreateFolder
+                )
+            }
 
             if (uiState.isReorderMode && filteredApps.size > 1) {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -319,12 +330,12 @@ fun PrivateSpaceDrawerTab(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Toca ◀ o ▶ para mover tus apps",
+                            text = "Modo orden: toca ◀ o ▶ en cada app",
                             style = MaterialTheme.typography.labelLarge,
                             color = TextPrimary
                         )
@@ -334,7 +345,7 @@ fun PrivateSpaceDrawerTab(
                             color = accentColor
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -346,12 +357,12 @@ fun PrivateSpaceDrawerTab(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // 5. 3-COLUMN APP DRAWER GRID
+            // 5. 3-COLUMN GLOWING ROUNDED ICON GRID
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columnCount),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 108.dp),
+                contentPadding = PaddingValues(top = 2.dp, bottom = 112.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier
@@ -404,14 +415,78 @@ fun PrivateSpaceDrawerTab(
 }
 
 @Composable
-private fun DrawerTopHeader(
-    timeText: String,
-    dateText: String,
-    clockStyle: DrawerClockStyle,
-    clockColor: Color,
+private fun HeaderNeonWaveGlow(
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+
+        // Ambient soft blue/violet radial glow on the right behind the wave
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    ElectricBlue.copy(alpha = 0.28f),
+                    RoyalPurple.copy(alpha = 0.16f),
+                    Color.Transparent
+                ),
+                center = Offset(w * 0.82f, h * 0.66f),
+                radius = w * 0.55f
+            ),
+            radius = w * 0.55f,
+            center = Offset(w * 0.82f, h * 0.66f)
+        )
+
+        val wave1 = Path().apply {
+            moveTo(w * 0.40f, h * 0.92f)
+            cubicTo(w * 0.58f, h * 0.90f, w * 0.68f, h * 0.42f, w * 1.04f, h * 0.34f)
+        }
+        val wave2 = Path().apply {
+            moveTo(w * 0.46f, h * 0.98f)
+            cubicTo(w * 0.64f, h * 0.88f, w * 0.72f, h * 0.52f, w * 1.05f, h * 0.48f)
+        }
+        val wave3 = Path().apply {
+            moveTo(w * 0.35f, h * 0.88f)
+            cubicTo(w * 0.56f, h * 0.82f, w * 0.66f, h * 0.36f, w * 1.03f, h * 0.26f)
+        }
+
+        drawPath(
+            path = wave3,
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, RoyalPurple.copy(alpha = 0.42f), accentColor.copy(alpha = 0.55f)),
+                startX = w * 0.35f,
+                endX = w
+            ),
+            style = Stroke(width = 16f, cap = StrokeCap.Round)
+        )
+        drawPath(
+            path = wave1,
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, accentColor.copy(alpha = 0.85f), ElectricBlue.copy(alpha = 0.90f)),
+                startX = w * 0.40f,
+                endX = w
+            ),
+            style = Stroke(width = 6f, cap = StrokeCap.Round)
+        )
+        drawPath(
+            path = wave2,
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, RoyalPurple.copy(alpha = 0.78f), Color(0xFFC084FC).copy(alpha = 0.65f)),
+                startX = w * 0.46f,
+                endX = w
+            ),
+            style = Stroke(width = 5f, cap = StrokeCap.Round)
+        )
+    }
+}
+
+@Composable
+private fun DrawerBrandTopBar(
     accentColor: Color,
     surfaceTint: Color,
     launcherStatus: PrivateLauncherStatus,
+    vaultedCount: Int,
     onHomeClick: () -> Unit,
     onCustomizeClick: () -> Unit,
     onLockClick: () -> Unit
@@ -419,152 +494,220 @@ private fun DrawerTopHeader(
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left: Large Digital Clock + Date underneath
-        val clockModifier = if (clockStyle == DrawerClockStyle.PILL_FRAME) {
-            Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .background(surfaceTint.copy(alpha = 0.85f))
-                .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-        } else {
-            Modifier
-        }
-
-        Column(modifier = clockModifier.weight(1f, fill = false)) {
-            val fontFamily = when (clockStyle) {
-                DrawerClockStyle.BOLD_MONO -> JetBrainsMonoFontFamily
-                DrawerClockStyle.MODERN_SANS, DrawerClockStyle.PILL_FRAME -> SpaceGroteskFontFamily
-                DrawerClockStyle.MINIMAL_LIGHT -> PlusJakartaSansFontFamily
-            }
-            val fontWeight = when (clockStyle) {
-                DrawerClockStyle.BOLD_MONO -> FontWeight.Bold
-                DrawerClockStyle.MODERN_SANS, DrawerClockStyle.PILL_FRAME -> FontWeight.SemiBold
-                DrawerClockStyle.MINIMAL_LIGHT -> FontWeight.Normal
-            }
-            val fontSize = when (clockStyle) {
-                DrawerClockStyle.PILL_FRAME -> 40.sp
-                else -> 46.sp
-            }
-            Text(
-                text = timeText,
-                fontFamily = fontFamily,
-                fontWeight = fontWeight,
-                fontSize = fontSize,
-                lineHeight = 48.sp,
-                letterSpacing = (-1.2).sp,
-                color = clockColor,
-                style = TextStyle(
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.7f),
-                        offset = Offset(0f, 2f),
-                        blurRadius = 8f
-                    )
-                ),
-                modifier = Modifier.testTag("drawer_digital_clock")
-            )
-            Text(
-                text = dateText,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontWeight = FontWeight.Medium,
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.7f),
-                        offset = Offset(0f, 1f),
-                        blurRadius = 6f
-                    )
-                ),
-                color = accentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("drawer_date_label")
-            )
-        }
-
-        // Right: Home button, Customize/Settings button, Lock button
+        // Top-Left: Glowing Shield Lock Emblem + Two-Line App Title
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f, fill = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                accentColor.copy(alpha = 0.28f),
+                                RoyalPurple.copy(alpha = 0.22f),
+                                Color.Transparent
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Shield,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(34.dp)
+                )
+                Icon(
+                    imageVector = Icons.Filled.Lock,
+                    contentDescription = null,
+                    tint = Color(0xFF060911),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(
+                        SpanStyle(
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        )
+                    ) {
+                        append("Calculator\n")
+                    }
+                    withStyle(
+                        SpanStyle(
+                            color = accentColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        )
+                    ) {
+                        append("Vault Pro")
+                    }
+                },
+                lineHeight = 20.sp,
+                fontFamily = SpaceGroteskFontFamily
+            )
+        }
+
+        // Top-Right: Pill "Inicio / Oculto" Home Launcher button + Customize Gear + Lock
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Home Button (corner top-right)
-            Box(contentAlignment = Alignment.TopEnd) {
-                Surface(
-                    onClick = onHomeClick,
-                    shape = RoundedCornerShape(16.dp),
-                    color = surfaceTint.copy(alpha = 0.88f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (launcherStatus.isDefaultHome) EmeraldSafe.copy(alpha = 0.7f) else accentColor.copy(alpha = 0.35f)
-                    ),
+            val pillColor = when {
+                launcherStatus.isDefaultHome -> EmeraldSafe
+                launcherStatus.isComponentEnabled -> AmberNotice
+                else -> RoyalPurple
+            }
+            val pillLabel = when {
+                launcherStatus.isDefaultHome -> "Oculto ($vaultedCount)"
+                launcherStatus.isComponentEnabled -> "Elegir Inicio"
+                else -> "Inicio"
+            }
+
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = surfaceTint.copy(alpha = 0.9f),
+                border = BorderStroke(1.dp, pillColor.copy(alpha = 0.7f)),
+                modifier = Modifier.testTag("private_hiding_mode_card")
+            ) {
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .testTag("drawer_home_button")
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onHomeClick)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .testTag("private_hiding_mode_action"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.Home,
-                            contentDescription = stringResource(R.string.cd_drawer_home),
-                            tint = if (launcherStatus.isDefaultHome) EmeraldSafe else TextPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-                if (launcherStatus.isDefaultHome) {
-                    Box(
+                    Icon(
+                        imageVector = Icons.Outlined.Home,
+                        contentDescription = stringResource(R.string.cd_drawer_home),
+                        tint = if (launcherStatus.isDefaultHome) EmeraldSafe else accentColor,
                         modifier = Modifier
-                            .padding(4.dp)
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(EmeraldSafe)
+                            .size(16.dp)
+                            .testTag("drawer_home_button")
+                    )
+                    Text(
+                        text = pillLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary,
+                        maxLines = 1
                     )
                 }
             }
 
-            // Customize / Settings Button
-            Surface(
+            IconButton(
                 onClick = onCustomizeClick,
-                shape = RoundedCornerShape(16.dp),
-                color = surfaceTint.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .testTag("drawer_customize_button")
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.Palette,
-                        contentDescription = stringResource(R.string.cd_drawer_customize),
-                        tint = accentColor,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = stringResource(R.string.cd_drawer_customize),
+                    tint = Color(0xFF9FB2CE),
+                    modifier = Modifier.size(24.dp)
+                )
             }
 
-            // Lock back to Calculator Button
-            Surface(
+            IconButton(
                 onClick = onLockClick,
-                shape = RoundedCornerShape(16.dp),
-                color = surfaceTint.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, RoyalPurple.copy(alpha = 0.55f)),
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .testTag("lock_vault_button")
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.Lock,
-                        contentDescription = stringResource(R.string.cd_lock_vault),
-                        tint = RoyalPurple,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Filled.Lock,
+                    contentDescription = stringResource(R.string.cd_lock_vault),
+                    tint = RoyalPurple,
+                    modifier = Modifier.size(21.dp)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun DrawerSearchAndActionsRow(
+private fun DrawerClockAndDateBlock(
+    timeText: String,
+    dateText: String,
+    clockStyle: DrawerClockStyle,
+    clockColor: Color,
+    accentColor: Color,
+    surfaceTint: Color
+) {
+    val clockModifier = if (clockStyle == DrawerClockStyle.PILL_FRAME) {
+        Modifier
+            .clip(RoundedCornerShape(22.dp))
+            .background(surfaceTint.copy(alpha = 0.85f))
+            .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    } else {
+        Modifier
+    }
+
+    Column(modifier = clockModifier) {
+        val fontFamily = when (clockStyle) {
+            DrawerClockStyle.BOLD_MONO -> JetBrainsMonoFontFamily
+            DrawerClockStyle.MODERN_SANS, DrawerClockStyle.PILL_FRAME -> SpaceGroteskFontFamily
+            DrawerClockStyle.MINIMAL_LIGHT -> PlusJakartaSansFontFamily
+        }
+        val fontWeight = when (clockStyle) {
+            DrawerClockStyle.BOLD_MONO -> FontWeight.SemiBold
+            DrawerClockStyle.MODERN_SANS, DrawerClockStyle.PILL_FRAME -> FontWeight.Normal
+            DrawerClockStyle.MINIMAL_LIGHT -> FontWeight.Light
+        }
+        val fontSize = when (clockStyle) {
+            DrawerClockStyle.PILL_FRAME -> 46.sp
+            else -> 54.sp
+        }
+        Text(
+            text = timeText,
+            fontFamily = fontFamily,
+            fontWeight = fontWeight,
+            fontSize = fontSize,
+            lineHeight = 56.sp,
+            letterSpacing = (-1.5).sp,
+            color = clockColor,
+            style = TextStyle(
+                shadow = Shadow(
+                    color = Color.Black.copy(alpha = 0.75f),
+                    offset = Offset(0f, 2f),
+                    blurRadius = 10f
+                )
+            ),
+            modifier = Modifier.testTag("drawer_digital_clock")
+        )
+        Text(
+            text = dateText,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Normal,
+                fontSize = 16.sp,
+                shadow = Shadow(
+                    color = Color.Black.copy(alpha = 0.75f),
+                    offset = Offset(0f, 1f),
+                    blurRadius = 6f
+                )
+            ),
+            color = TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("drawer_date_label")
+        )
+    }
+}
+
+@Composable
+private fun DrawerPillSearchBar(
     searchQuery: String,
     accentColor: Color,
     surfaceTint: Color,
@@ -594,27 +737,52 @@ private fun DrawerSearchAndActionsRow(
                 Icon(
                     imageVector = Icons.Outlined.Search,
                     contentDescription = stringResource(R.string.cd_search_apps),
-                    tint = accentColor
+                    tint = accentColor,
+                    modifier = Modifier.size(22.dp)
                 )
             },
             trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchChange("") }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchChange("") }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = stringResource(R.string.cd_clear_search),
+                                tint = TextSecondary
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onCreateFolder,
+                        modifier = Modifier.testTag("drawer_create_folder_button")
+                    ) {
                         Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = stringResource(R.string.cd_clear_search),
-                            tint = TextSecondary
+                            imageVector = Icons.Outlined.CreateNewFolder,
+                            contentDescription = stringResource(R.string.cd_create_folder),
+                            tint = TextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onToggleReorderMode,
+                        modifier = Modifier.testTag("drawer_reorder_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.SwapVert,
+                            contentDescription = stringResource(R.string.cd_toggle_reorder),
+                            tint = if (isReorderMode) accentColor else TextSecondary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(50),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = surfaceTint.copy(alpha = 0.9f),
-                unfocusedContainerColor = surfaceTint.copy(alpha = 0.85f),
-                focusedBorderColor = accentColor,
-                unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                focusedContainerColor = Color(0xFF080B12).copy(alpha = 0.92f),
+                unfocusedContainerColor = Color(0xFF080B12).copy(alpha = 0.88f),
+                focusedBorderColor = accentColor.copy(alpha = 0.85f),
+                unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
                 focusedTextColor = TextPrimary,
                 unfocusedTextColor = TextPrimary,
                 cursorColor = accentColor
@@ -624,54 +792,11 @@ private fun DrawerSearchAndActionsRow(
                 .testTag("drawer_search_input")
         )
 
-        // New Folder
-        Surface(
-            onClick = onCreateFolder,
-            shape = RoundedCornerShape(16.dp),
-            color = surfaceTint.copy(alpha = 0.88f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-            modifier = Modifier
-                .size(50.dp)
-                .testTag("drawer_create_folder_button")
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Outlined.CreateNewFolder,
-                    contentDescription = stringResource(R.string.cd_create_folder),
-                    tint = TextPrimary,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-        }
-
-        // Reorder Toggle
-        Surface(
-            onClick = onToggleReorderMode,
-            shape = RoundedCornerShape(16.dp),
-            color = if (isReorderMode) accentColor.copy(alpha = 0.25f) else surfaceTint.copy(alpha = 0.88f),
-            border = BorderStroke(
-                1.dp,
-                if (isReorderMode) accentColor else Color.White.copy(alpha = 0.14f)
-            ),
-            modifier = Modifier
-                .size(50.dp)
-                .testTag("drawer_reorder_button")
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Outlined.SwapVert,
-                    contentDescription = stringResource(R.string.cd_toggle_reorder),
-                    tint = if (isReorderMode) accentColor else TextPrimary,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-        }
-
-        // Import Apps (+)
         Surface(
             onClick = onOpenPicker,
-            shape = RoundedCornerShape(16.dp),
-            color = accentColor,
+            shape = CircleShape,
+            color = accentColor.copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.65f)),
             modifier = Modifier
                 .size(50.dp)
                 .testTag("drawer_import_button")
@@ -680,87 +805,8 @@ private fun DrawerSearchAndActionsRow(
                 Icon(
                     imageVector = Icons.Filled.Add,
                     contentDescription = stringResource(R.string.cd_import_apps),
-                    tint = Color.Black,
+                    tint = accentColor,
                     modifier = Modifier.size(24.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CompactPrivateLauncherStrip(
-    launcherStatus: PrivateLauncherStatus,
-    vaultedCount: Int,
-    accentColor: Color,
-    surfaceTint: Color,
-    onActionClick: () -> Unit
-) {
-    val (pillColor, statusLabel, actionLabel) = when {
-        launcherStatus.isDefaultHome -> Triple(
-            EmeraldSafe,
-            "Lanzador Privado activo · $vaultedCount ocultas",
-            "Inicio"
-        )
-        launcherStatus.isComponentEnabled -> Triple(
-            AmberNotice,
-            "Elige 'Calculadora Inicio' para ocultarlas",
-            "Elegir"
-        )
-        else -> Triple(
-            accentColor,
-            "$vaultedCount apps · Toca para ocultar del menú",
-            "Activar"
-        )
-    }
-
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = surfaceTint.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, pillColor.copy(alpha = 0.35f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("private_hiding_mode_card")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.VisibilityOff,
-                    contentDescription = null,
-                    tint = pillColor,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = statusLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Surface(
-                onClick = onActionClick,
-                shape = RoundedCornerShape(10.dp),
-                color = pillColor.copy(alpha = 0.18f),
-                border = BorderStroke(1.dp, pillColor.copy(alpha = 0.5f)),
-                modifier = Modifier.testTag("private_hiding_mode_action")
-            ) {
-                Text(
-                    text = actionLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = pillColor,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
         }
@@ -801,7 +847,7 @@ private fun DrawerFolderStrip(
         if (pinnedCount > 0) {
             item(key = "pinned") {
                 FolderPill(
-                    label = "Fijadas ($pinnedCount)",
+                    label = "Favoritos ($pinnedCount)",
                     dotColor = RoyalPurple,
                     selected = selectedFolderId == MainViewModel.FOLDER_FILTER_PINNED,
                     accentColor = RoyalPurple,
@@ -830,11 +876,11 @@ private fun DrawerFolderStrip(
             Surface(
                 onClick = onCreateFolder,
                 shape = RoundedCornerShape(50),
-                color = surfaceTint.copy(alpha = 0.65f),
+                color = surfaceTint.copy(alpha = 0.72f),
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -861,18 +907,18 @@ private fun FolderPill(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(
-                if (selected) accentColor.copy(alpha = 0.22f) else surfaceTint.copy(alpha = 0.8f)
+                if (selected) accentColor.copy(alpha = 0.22f) else surfaceTint.copy(alpha = 0.85f)
             )
             .border(
                 width = 1.dp,
-                color = if (selected) accentColor else Color.White.copy(alpha = 0.12f),
+                color = if (selected) accentColor else Color.White.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(50)
             )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(horizontal = 11.dp, vertical = 6.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -880,7 +926,7 @@ private fun FolderPill(
         ) {
             Box(
                 modifier = Modifier
-                    .size(8.dp)
+                    .size(7.dp)
                     .clip(CircleShape)
                     .background(dotColor)
             )
@@ -927,34 +973,32 @@ private fun DrawerAppTile(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(vertical = 4.dp, horizontal = 2.dp)
+            .padding(vertical = 2.dp, horizontal = 2.dp)
             .testTag("vault_app_tile_${app.packageName}")
     ) {
-        Box(
-            contentAlignment = Alignment.TopEnd
-        ) {
+        Box(contentAlignment = Alignment.TopEnd) {
+            // Soft dark glossy squircle frame matching the reference screenshot
             Box(
                 modifier = Modifier
                     .size(iconSizeDp)
                     .clip(outerShape)
-                    .then(
-                        if (icon != null) {
-                            Modifier
-                                .background(surfaceTint.copy(alpha = 0.85f))
-                                .border(
-                                    width = 1.2.dp,
-                                    color = if (app.isPinned) accentColor.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.16f),
-                                    shape = outerShape
-                                )
-                        } else {
-                            Modifier
-                                .background(fallbackBrush)
-                                .border(
-                                    width = 1.2.dp,
-                                    color = Color.White.copy(alpha = 0.28f),
-                                    shape = outerShape
-                                )
-                        }
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                surfaceTint.copy(alpha = 0.96f),
+                                Color(0xFF070A12)
+                            )
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                if (app.isPinned) accentColor.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.22f),
+                                accentColor.copy(alpha = 0.14f)
+                            )
+                        ),
+                        shape = outerShape
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -965,26 +1009,34 @@ private fun DrawerAppTile(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(5.dp)
+                            .padding(8.dp)
                             .clip(innerShape)
                     )
                 } else {
-                    Text(
-                        text = app.appName.take(2).uppercase(),
-                        fontFamily = SpaceGroteskFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = (iconSizeDp.value * 0.34f).sp,
-                        color = Color.White
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(8.dp)
+                            .clip(innerShape)
+                            .background(fallbackBrush),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = app.appName.take(2).uppercase(),
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (iconSizeDp.value * 0.30f).sp,
+                            color = Color.White
+                        )
+                    }
                 }
             }
 
-            // Minimal micro-indicator (pinned or hidden badge)
             if (app.isPinned || isHidden) {
                 Box(
                     modifier = Modifier
-                        .padding(2.dp)
-                        .size(18.dp)
+                        .padding(3.dp)
+                        .size(16.dp)
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.85f))
                         .border(1.dp, if (app.isPinned) accentColor else EmeraldSafe, CircleShape),
@@ -995,12 +1047,12 @@ private fun DrawerAppTile(
                             imageVector = Icons.Filled.PushPin,
                             contentDescription = "Fijada",
                             tint = accentColor,
-                            modifier = Modifier.size(10.dp)
+                            modifier = Modifier.size(9.dp)
                         )
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(7.dp)
+                                .size(6.dp)
                                 .clip(CircleShape)
                                 .background(EmeraldSafe)
                         )
@@ -1013,8 +1065,8 @@ private fun DrawerAppTile(
             text = app.appName,
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = FontWeight.Medium,
-                fontSize = 12.5.sp,
-                lineHeight = 15.sp,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
                 shadow = Shadow(
                     color = Color.Black.copy(alpha = 0.9f),
                     offset = Offset(0f, 1f),
@@ -1085,7 +1137,7 @@ private fun CompactEmptyDrawerPrompt(
         border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp)
+            .padding(top = 8.dp)
     ) {
         Column(
             modifier = Modifier
@@ -1098,7 +1150,7 @@ private fun CompactEmptyDrawerPrompt(
                 text = when {
                     hasQuery -> "Sin apps con ese nombre"
                     hasFolderFilter -> "Esta carpeta aún no tiene apps"
-                    else -> "Importa tus aplicaciones al cajón privado"
+                    else -> "Importa tus aplicaciones al espacio privado"
                 },
                 style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary,
@@ -1107,7 +1159,7 @@ private fun CompactEmptyDrawerPrompt(
             Text(
                 text = when {
                     hasQuery || hasFolderFilter -> "Limpia el filtro o mantén pulsada cualquier app para moverla aquí."
-                    else -> "Añade tus apps instaladas para ver sus iconos grandes aquí y ocultarlas del inicio normal sin borrarlas."
+                    else -> "Añade tus apps instaladas para ver sus iconos en 3 columnas y ocultarlas del cajón sin borrarlas."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary,

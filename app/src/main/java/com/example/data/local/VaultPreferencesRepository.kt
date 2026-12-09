@@ -67,7 +67,7 @@ data class VaultCustomizationState(
     val surfaceTintHex: String = "#111624",
     val iconSizeOption: DrawerIconSize = DrawerIconSize.MEDIUM,
     val iconShapeOption: DrawerIconShape = DrawerIconShape.SQUIRCLE,
-    val clockStyleOption: DrawerClockStyle = DrawerClockStyle.BOLD_MONO,
+    val clockStyleOption: DrawerClockStyle = DrawerClockStyle.MODERN_SANS,
     val savedCustomThemes: List<CustomThemePreset> = emptyList()
 )
 
@@ -132,7 +132,7 @@ class VaultPreferencesRepository(private val context: Context) {
             galleryWallpaperVersion = prefs[Keys.GALLERY_WALLPAPER_VERSION]?.toLongOrNull() ?: 0L,
             accentColorHex = prefs[Keys.ACCENT_COLOR_HEX] ?: "#38BDF8",
             clockColorHex = prefs[Keys.CLOCK_COLOR_HEX] ?: "#F8FAFC",
-            surfaceTintHex = prefs[Keys.SURFACE_TINT_HEX] ?: "#111624",
+            surfaceTintHex = prefs[Keys.SURFACE_TINT_HEX] ?: "#0B101D",
             iconSizeOption = runCatching {
                 DrawerIconSize.valueOf(prefs[Keys.ICON_SIZE] ?: DrawerIconSize.MEDIUM.name)
             }.getOrDefault(DrawerIconSize.MEDIUM),
@@ -140,8 +140,8 @@ class VaultPreferencesRepository(private val context: Context) {
                 DrawerIconShape.valueOf(prefs[Keys.ICON_SHAPE] ?: DrawerIconShape.SQUIRCLE.name)
             }.getOrDefault(DrawerIconShape.SQUIRCLE),
             clockStyleOption = runCatching {
-                DrawerClockStyle.valueOf(prefs[Keys.CLOCK_STYLE] ?: DrawerClockStyle.BOLD_MONO.name)
-            }.getOrDefault(DrawerClockStyle.BOLD_MONO),
+                DrawerClockStyle.valueOf(prefs[Keys.CLOCK_STYLE] ?: DrawerClockStyle.MODERN_SANS.name)
+            }.getOrDefault(DrawerClockStyle.MODERN_SANS),
             savedCustomThemes = decodeCustomThemes(prefs[Keys.CUSTOM_THEMES_JSON])
         )
     }

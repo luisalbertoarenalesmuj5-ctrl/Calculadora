@@ -131,7 +131,7 @@ class PrivateVaultLaunchFlowTest {
             // 3. Redesigned Private Space header & 3-column drawer display clock, date, home, customize, and app tile
             composeRule.onNode(hasTestTag("drawer_digital_clock")).assertExists()
             composeRule.onNode(hasTestTag("drawer_date_label")).assertExists()
-            composeRule.onNode(hasTestTag("drawer_home_button")).assertExists()
+            composeRule.onNode(hasTestTag("drawer_home_button"), useUnmergedTree = true).assertExists()
             composeRule.onNode(hasTestTag("drawer_customize_button")).assertExists()
             composeRule.onNode(hasTestTag("drawer_search_input")).assertExists()
 
